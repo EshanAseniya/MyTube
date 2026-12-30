@@ -86,6 +86,7 @@ export function App() {
     setActiveView("picker");
     setSelectedLibraryId(null);
     setHistoryOpen(false);
+    void loadLibraries();
   }
 
   function handleSelectLibrary(library: Library) {
@@ -199,7 +200,7 @@ export function App() {
             historyOpen={historyOpen}
             onHistoryOpenChange={setHistoryOpen}
             onEdit={(library) => setModal({ kind: "edit", library })}
-            onVideosChanged={() => void loadLibraries()}
+            onVideosChanged={loadLibraries}
           />
         ) : (
           <main className="app-scroll-page">

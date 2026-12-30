@@ -335,6 +335,11 @@ export function LibraryView({
         auto_seed_category: seedCategory,
       });
       setScanStatus(started);
+      if (started.state !== "running") {
+        void fetchVideos();
+        void fetchTaxonomy();
+        onVideosChanged?.();
+      }
     } catch (err: unknown) {
       setScanError(
         err instanceof Error ? err.message : "Failed to start library scan"
