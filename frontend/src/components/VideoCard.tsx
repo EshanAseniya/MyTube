@@ -112,7 +112,6 @@ export function VideoCard({
   const [previewActive, setPreviewActive] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [quickEditAnchor, setQuickEditAnchor] = useState<PopoverAnchor | null>(
     null
   );
@@ -124,7 +123,6 @@ export function VideoCard({
     useState<PillPopoverAnchor | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
-  const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
   const pillsViewportRef = useRef<HTMLDivElement | null>(null);
   const pillsToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -175,29 +173,6 @@ export function VideoCard({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleOutsideClick(event: MouseEvent) {
-      if (
-        menuWrapRef.current &&
-        !menuWrapRef.current.contains(event.target as Node)
-      ) {
-        setMenuOpen(false);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [menuOpen]);
 
   function handleMouseEnter() {
     if (!canPreview) return;
@@ -423,13 +398,11 @@ export function VideoCard({
     event.preventDefault();
     event.stopPropagation();
     handleMouseLeave();
-    setMenuOpen(false);
     setQuickEditAnchor({ x: event.clientX, y: event.clientY });
   }
 
   function handleQuickEditClick(event: React.MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
-    setMenuOpen(false);
     setPillsPopoverAnchor(null);
     if (quickEditAnchor) {
       setQuickEditAnchor(null);
@@ -444,7 +417,6 @@ export function VideoCard({
     event: React.MouseEvent<HTMLButtonElement>
   ) {
     event.stopPropagation();
-    setMenuOpen(false);
     setQuickEditAnchor(null);
     if (pillsPopoverAnchor) {
       setPillsPopoverAnchor(null);
@@ -491,9 +463,7 @@ export function VideoCard({
     video.is_missing ? "video-card--missing" : "",
     selectionMode ? "video-card--selectable" : "",
     isSelected ? "video-card--selected" : "",
-    menuOpen || quickEditAnchor || pillsPopoverAnchor
-      ? "video-card--menu-open"
-      : "",
+    quickEditAnchor || pillsPopoverAnchor ? "video-card--menu-open" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -611,81 +581,18 @@ export function VideoCard({
               <ReorderGlyph />
             </button>
           )}
-          <div className="video-card__menu-wrap" ref={menuWrapRef}>
-            <button
-              type="button"
-              className="video-card__menu-btn"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-label={`Actions for ${video.title}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                setMenuOpen((prev) => !prev);
-              }}
-            >
-              ⋯
-            </button>
-            {menuOpen && (
-              <div
-                className="video-card__menu"
-                role="menu"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="video-card__menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenDetail(video);
-                  }}
-                >
-                  Details &amp; Edit
-                </button>
-                {onPlay && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="video-card__menu-item"
-                    disabled={video.is_missing || isLaunching}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onPlay(video, true);
-                    }}
-                  >
-                    Play from start
-                  </button>
-                )}
-                {onPlay && hasSavedProgress && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="video-card__menu-item"
-                    disabled={video.is_missing || isLaunching}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onPlay(video, false);
-                    }}
-                  >
-                    {resumeLabel ? `Resume (${resumeLabel})` : "Resume"}
-                  </button>
-                )}
-                {onToggleSelect && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="video-card__menu-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onToggleSelect(video.id, false);
-                    }}
-                  >
-                    {isSelected ? "Deselect" : "Select"}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className="video-card__menu-btn"
+            aria-label={`Details & Edit for ${video.title}`}
+            title="Details & Edit"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenDetail(video);
+            }}
+          >
+            ⋯
+          </button>
         </div>
 
         <div className="video-card__meta">
