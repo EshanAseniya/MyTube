@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, field_validator
 
 from backend.db.libraries_repo import get_library
@@ -15,6 +15,7 @@ from backend.db.taxonomy_repo import (
     delete_taxonomy_item,
     get_library_taxonomy,
     list_taxonomy_items,
+    prune_unused_taxonomy,
     rename_taxonomy_item,
 )
 
@@ -32,6 +33,18 @@ class LibraryTaxonomyOut(BaseModel):
     people: list[TaxonomyItemOut]
     channels: list[TaxonomyItemOut]
     categories: list[TaxonomyItemOut]
+
+
+class DeletedTaxonomyCountsOut(BaseModel):
+    tags: int
+    people: int
+    channels: int
+    categories: int
+
+
+class PruneUnusedTaxonomyOut(BaseModel):
+    deleted_counts: DeletedTaxonomyCountsOut
+    total_deleted: int
 
 
 class TaxonomyNameIn(BaseModel):
@@ -131,6 +144,23 @@ def build_taxonomy_router(db_path: Path) -> APIRouter:
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc)
             ) from exc
         return _to_item_out(item)
+
+    @router.delete("/unused", response_model=PruneUnusedTaxonomyOut)
+    def api_prune_unused_taxonomy(
+        library_id: int,
+        kind: TaxonomyKind | None = Query(default=None),
+    ) -> PruneUnusedTaxonomyOut:
+        _require_library(library_id)
+        result = prune_unused_taxonomy(db_path, library_id, kind=kind)
+        return PruneUnusedTaxonomyOut(
+            deleted_counts=DeletedTaxonomyCountsOut(
+                tags=result.deleted_counts["tags"],
+                people=result.deleted_counts["people"],
+                channels=result.deleted_counts["channels"],
+                categories=result.deleted_counts["categories"],
+            ),
+            total_deleted=result.total_deleted,
+        )
 
     @router.delete("/{kind}/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
     def api_delete_taxonomy(

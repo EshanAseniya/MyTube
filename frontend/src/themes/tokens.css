@@ -55,6 +55,7 @@
   --scrollbar-size: 8px;
   --app-min-width: 760px;
   --app-min-height: 480px;
+  --z-modal: 200;
 }
 
 *,

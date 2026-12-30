@@ -44,6 +44,12 @@ class LibraryTaxonomyRecord:
     categories: list[TaxonomyItemRecord]
 
 
+@dataclass(frozen=True)
+class PruneUnusedResult:
+    deleted_counts: dict[TaxonomyKind, int]
+    total_deleted: int
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -321,3 +327,63 @@ def delete_taxonomy_item(
             return True
     finally:
         conn.close()
+
+
+def prune_unused_taxonomy(
+    db_path: Path,
+    library_id: int,
+    kind: TaxonomyKind | None = None,
+) -> PruneUnusedResult:
+    if kind is not None:
+        _spec_for(kind)
+        target_kinds: tuple[TaxonomyKind, ...] = (kind,)
+    else:
+        target_kinds = ("tags", "people", "channels", "categories")
+
+    counts: dict[TaxonomyKind, int] = {
+        "tags": 0,
+        "people": 0,
+        "channels": 0,
+        "categories": 0,
+    }
+    conn = connect(db_path)
+    try:
+        with conn:
+            for target_kind in target_kinds:
+                table, join_table, fk_col = _spec_for(target_kind)
+                if join_table is not None:
+                    cursor = conn.execute(
+                        f"""
+                        DELETE FROM {table}
+                        WHERE library_id = ?
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM {join_table} j
+                              WHERE j.library_id = {table}.library_id
+                                AND j.{fk_col} = {table}.id
+                          )
+                        """,
+                        (library_id,),
+                    )
+                else:
+                    cursor = conn.execute(
+                        f"""
+                        DELETE FROM {table}
+                        WHERE library_id = ?
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM videos v
+                              WHERE v.library_id = {table}.library_id
+                                AND v.{fk_col} = {table}.id
+                          )
+                        """,
+                        (library_id,),
+                    )
+                counts[target_kind] = max(0, int(cursor.rowcount or 0))
+    finally:
+        conn.close()
+
+    return PruneUnusedResult(
+        deleted_counts=counts,
+        total_deleted=sum(counts.values()),
+    )

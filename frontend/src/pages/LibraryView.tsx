@@ -21,6 +21,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
 import { FolderBrowser } from "../components/FolderBrowser";
 import { HistoryDrawer } from "../components/HistoryDrawer";
+import { ManageTaxonomyModal } from "../components/ManageTaxonomyModal";
 import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
@@ -33,6 +34,7 @@ import type {
   PlaybackSession,
   PreviewQueueStatus,
   ScanStatus,
+  TaxonomyKind,
   VideoFilterState,
   VideoItem,
 } from "../types/models";
@@ -123,6 +125,7 @@ export function LibraryView({
     kind: "closed",
   });
   const [deletingVideos, setDeletingVideos] = useState(false);
+  const [manageTaxonomyOpen, setManageTaxonomyOpen] = useState(false);
 
   useEffect(() => {
     setSeedChannel(library.auto_seed_channel);
@@ -147,6 +150,7 @@ export function LibraryView({
     lastPreviewReadyRef.current = 0;
     setFolderRefreshToken(0);
     setDeleteConfirm({ kind: "closed" });
+    setManageTaxonomyOpen(false);
     setLoading(true);
   }, [library.id, library.auto_seed_channel, library.auto_seed_category]);
 
@@ -480,6 +484,60 @@ export function LibraryView({
     }));
   }
 
+  async function handleTaxonomyMutated({
+    deletedByKind,
+    notice,
+  }: {
+    deletedByKind?: Partial<Record<TaxonomyKind, number[]>>;
+    notice?: string;
+  }) {
+    if (deletedByKind) {
+      setFilters((prev) => {
+        const deletedTags = new Set(deletedByKind.tags ?? []);
+        const deletedPeople = new Set(deletedByKind.people ?? []);
+        const deletedChannels = new Set(deletedByKind.channels ?? []);
+        const deletedCategories = new Set(deletedByKind.categories ?? []);
+        const nextTagIds =
+          deletedTags.size > 0
+            ? prev.tagIds.filter((id) => !deletedTags.has(id))
+            : prev.tagIds;
+        const nextPersonIds =
+          deletedPeople.size > 0
+            ? prev.personIds.filter((id) => !deletedPeople.has(id))
+            : prev.personIds;
+        const nextChannelId =
+          prev.channelId !== null && deletedChannels.has(prev.channelId)
+            ? null
+            : prev.channelId;
+        const nextCategoryIds =
+          deletedCategories.size > 0
+            ? prev.categoryIds.filter((id) => !deletedCategories.has(id))
+            : prev.categoryIds;
+
+        if (
+          nextTagIds.length === prev.tagIds.length &&
+          nextPersonIds.length === prev.personIds.length &&
+          nextChannelId === prev.channelId &&
+          nextCategoryIds.length === prev.categoryIds.length
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          tagIds: nextTagIds,
+          personIds: nextPersonIds,
+          channelId: nextChannelId,
+          categoryIds: nextCategoryIds,
+        };
+      });
+    }
+    await fetchTaxonomy();
+    refreshCurrentView();
+    if (notice) {
+      showNotice(notice);
+    }
+  }
+
   function handleClearFilters() {
     setFilters((prev) => ({
       ...DEFAULT_FILTERS,
@@ -809,6 +867,13 @@ export function LibraryView({
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
+                onClick={() => setManageTaxonomyOpen(true)}
+              >
+                Manage Taxonomy
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
                 onClick={() => onEdit(library)}
               >
                 Edit Library
@@ -1044,6 +1109,14 @@ export function LibraryView({
           onOpenVideoDetail={(videoId) => void handleOpenVideoDetailById(videoId)}
         />
       )}
+
+      <ManageTaxonomyModal
+        open={manageTaxonomyOpen}
+        libraryId={library.id}
+        taxonomy={taxonomy}
+        onClose={() => setManageTaxonomyOpen(false)}
+        onMutated={handleTaxonomyMutated}
+      />
 
       {deleteConfirm.kind !== "closed" && (
         <div

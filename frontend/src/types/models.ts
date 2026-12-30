@@ -142,6 +142,16 @@ export interface LibraryTaxonomy {
   categories: TaxonomyItem[];
 }
 
+export interface PruneUnusedTaxonomyResponse {
+  deleted_counts: {
+    tags: number;
+    people: number;
+    channels: number;
+    categories: number;
+  };
+  total_deleted: number;
+}
+
 export type WatchStatus = "unwatched" | "in_progress" | "watched";
 export type WatchStatusFilter = "all" | WatchStatus;
 export type MatchMode = "and" | "or";

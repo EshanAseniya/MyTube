@@ -470,3 +470,122 @@ def test_thumbnail_picker_candidates_override_and_missing_ffmpeg(tmp_path: Path)
         client_missing.post(f"/api/libraries/{lib_m}/videos/{vid_m}/thumbnail/candidates").status_code
         == 503
     )
+
+
+def test_taxonomy_video_counts_delete_fts_sync_and_prune_unused(tmp_path: Path) -> None:
+    client, db_path, _, lib_a, lib_b = _make_seeded_env(tmp_path)
+
+    # Create used + unused items across all 4 kinds in lib_a
+    tag_used = client.post(f"/api/libraries/{lib_a}/taxonomy/tags", json={"name": "Action"}).json()
+    tag_unused = client.post(f"/api/libraries/{lib_a}/taxonomy/tags", json={"name": "OrphanTag"}).json()
+    person_used = client.post(f"/api/libraries/{lib_a}/taxonomy/people", json={"name": "Alex"}).json()
+    person_unused = client.post(f"/api/libraries/{lib_a}/taxonomy/people", json={"name": "OrphanPerson"}).json()
+    ch_used = client.post(f"/api/libraries/{lib_a}/taxonomy/channels", json={"name": "StudioA"}).json()
+    ch_unused = client.post(f"/api/libraries/{lib_a}/taxonomy/channels", json={"name": "OrphanChannel"}).json()
+    cat_used = client.post(f"/api/libraries/{lib_a}/taxonomy/categories", json={"name": "Drama"}).json()
+    cat_unused = client.post(f"/api/libraries/{lib_a}/taxonomy/categories", json={"name": "OrphanCategory"}).json()
+
+    # Create same-name items in lib_b (all unused in lib_b, must never be pruned by lib_a)
+    tag_b = client.post(f"/api/libraries/{lib_b}/taxonomy/tags", json={"name": "OrphanTag"}).json()
+    person_b = client.post(f"/api/libraries/{lib_b}/taxonomy/people", json={"name": "OrphanPerson"}).json()
+    ch_b = client.post(f"/api/libraries/{lib_b}/taxonomy/channels", json={"name": "OrphanChannel"}).json()
+    cat_b = client.post(f"/api/libraries/{lib_b}/taxonomy/categories", json={"name": "OrphanCategory"}).json()
+
+    v1 = insert_scanned_video(
+        db_path, library_id=lib_a, folder_id=None,
+        file_path=r"D:\Films\v1.mp4", filename="v1.mp4", title="One",
+        fingerprint="fp-1", file_size=100, mtime=1.0, duration=60.0,
+        width=1280, height=720, video_codec="h264", audio_codec="aac",
+    )
+    v2 = insert_scanned_video(
+        db_path, library_id=lib_a, folder_id=None,
+        file_path=r"D:\Films\v2.mp4", filename="v2.mp4", title="Two",
+        fingerprint="fp-2", file_size=100, mtime=2.0, duration=60.0,
+        width=1280, height=720, video_codec="h264", audio_codec="aac",
+    )
+
+    client.patch(
+        f"/api/libraries/{lib_a}/videos/{v1}",
+        json={
+            "tag_ids": [tag_used["id"]],
+            "person_ids": [person_used["id"]],
+            "channel_id": ch_used["id"],
+            "category_ids": [cat_used["id"]],
+        },
+    )
+    client.patch(
+        f"/api/libraries/{lib_a}/videos/{v2}",
+        json={
+            "tag_ids": [tag_used["id"]],
+            "category_ids": [cat_used["id"]],
+        },
+    )
+
+    # Verify video_count accuracy across all 4 types in lib_a
+    tax_a = client.get(f"/api/libraries/{lib_a}/taxonomy").json()
+    assert {i["id"]: i["video_count"] for i in tax_a["tags"]} == {
+        tag_used["id"]: 2,
+        tag_unused["id"]: 0,
+    }
+    assert {i["id"]: i["video_count"] for i in tax_a["people"]} == {
+        person_used["id"]: 1,
+        person_unused["id"]: 0,
+    }
+    assert {i["id"]: i["video_count"] for i in tax_a["channels"]} == {
+        ch_used["id"]: 1,
+        ch_unused["id"]: 0,
+    }
+    assert {i["id"]: i["video_count"] for i in tax_a["categories"]} == {
+        cat_used["id"]: 2,
+        cat_unused["id"]: 0,
+    }
+
+    # Prune single kind ("tags") -> only unused tag in lib_a removed
+    prune_tags = client.delete(
+        f"/api/libraries/{lib_a}/taxonomy/unused", params={"kind": "tags"}
+    )
+    assert prune_tags.status_code == 200
+    assert prune_tags.json() == {
+        "deleted_counts": {"tags": 1, "people": 0, "channels": 0, "categories": 0},
+        "total_deleted": 1,
+    }
+
+    # Prune all remaining unused in lib_a -> removes unused person, channel, category only
+    prune_all = client.delete(f"/api/libraries/{lib_a}/taxonomy/unused")
+    assert prune_all.status_code == 200
+    assert prune_all.json() == {
+        "deleted_counts": {"tags": 0, "people": 1, "channels": 1, "categories": 1},
+        "total_deleted": 3,
+    }
+
+    # Verify used items remain in lib_a and lib_b's unused items are untouched
+    tax_a_after = client.get(f"/api/libraries/{lib_a}/taxonomy").json()
+    assert [i["id"] for i in tax_a_after["tags"]] == [tag_used["id"]]
+    assert [i["id"] for i in tax_a_after["people"]] == [person_used["id"]]
+    assert [i["id"] for i in tax_a_after["channels"]] == [ch_used["id"]]
+    assert [i["id"] for i in tax_a_after["categories"]] == [cat_used["id"]]
+
+    tax_b_after = client.get(f"/api/libraries/{lib_b}/taxonomy").json()
+    assert [i["id"] for i in tax_b_after["tags"]] == [tag_b["id"]]
+    assert [i["id"] for i in tax_b_after["people"]] == [person_b["id"]]
+    assert [i["id"] for i in tax_b_after["channels"]] == [ch_b["id"]]
+    assert [i["id"] for i in tax_b_after["categories"]] == [cat_b["id"]]
+
+    # Per-item delete across remaining 3 types syncs FTS5 immediately
+    assert len(client.get(f"/api/libraries/{lib_a}/videos", params={"q": "Drama"}).json()) == 2
+    assert client.delete(f"/api/libraries/{lib_a}/taxonomy/categories/{cat_used['id']}").status_code == 204
+    assert client.get(f"/api/libraries/{lib_a}/videos", params={"q": "Drama"}).json() == []
+
+    assert len(client.get(f"/api/libraries/{lib_a}/videos", params={"q": "Alex"}).json()) == 1
+    assert client.delete(f"/api/libraries/{lib_a}/taxonomy/people/{person_used['id']}").status_code == 204
+    assert client.get(f"/api/libraries/{lib_a}/videos", params={"q": "Alex"}).json() == []
+
+    assert len(client.get(f"/api/libraries/{lib_a}/videos", params={"q": "StudioA"}).json()) == 1
+    assert client.delete(f"/api/libraries/{lib_a}/taxonomy/channels/{ch_used['id']}").status_code == 204
+    assert client.get(f"/api/libraries/{lib_a}/videos", params={"q": "StudioA"}).json() == []
+
+    # Invalid kind & missing library return clean 4xx
+    assert client.delete(
+        f"/api/libraries/{lib_a}/taxonomy/unused", params={"kind": "bogus"}
+    ).status_code == 422
+    assert client.delete("/api/libraries/99999/taxonomy/unused").status_code == 404

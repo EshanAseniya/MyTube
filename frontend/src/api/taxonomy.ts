@@ -1,6 +1,7 @@
 import { apiRequest } from "./client";
 import type {
   LibraryTaxonomy,
+  PruneUnusedTaxonomyResponse,
   TaxonomyItem,
   TaxonomyKind,
 } from "../types/models";
@@ -45,6 +46,17 @@ export function deleteTaxonomyItem(
 ): Promise<void> {
   return apiRequest<void>(
     `/api/libraries/${libraryId}/taxonomy/${kind}/${itemId}`,
+    { method: "DELETE" }
+  );
+}
+
+export function pruneUnusedTaxonomy(
+  libraryId: number,
+  kind?: TaxonomyKind
+): Promise<PruneUnusedTaxonomyResponse> {
+  const query = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+  return apiRequest<PruneUnusedTaxonomyResponse>(
+    `/api/libraries/${libraryId}/taxonomy/unused${query}`,
     { method: "DELETE" }
   );
 }

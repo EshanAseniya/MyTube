@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -11,13 +11,19 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **85 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **86 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors (`#hex`/`rgb()`/`rgba()`), **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Reusable `Modal` Component & Taxonomy Delete/Prune Note
+- **Backend prune-unused endpoint (`backend/db/taxonomy_repo.py`, `backend/api/routes_taxonomy.py`):** Confirmed `video_count` is computed strictly per `library_id` across all 4 types (`video_tags`, `video_people`, `videos.channel_id`, `video_categories`) and per-item `DELETE` re-syncs `videos_fts` for affected videos. Added `PruneUnusedResult` + `prune_unused_taxonomy(db_path, library_id, kind=None)` and `DELETE /api/libraries/{library_id}/taxonomy/unused` (optional `?kind=`) returning `{ deleted_counts: { tags, people, channels, categories }, total_deleted }`.
+- **Reusable `Modal` (`frontend/src/themes/tokens.css`, `frontend/src/components/Modal.tsx`, `Modal.css`):** Added `--z-modal: 200` and a portal-rendered centered modal shell supporting `open`, `onClose`, `title`, `headerActions`, `footer`, `size` (`sm`/`md`/`lg`/`xl`), `closeOnBackdrop`, and `ariaLabel`. Manages a module-level modal stack so `Escape` and `Tab` focus trapping always respect the topmost stacked dialog, restores focus on close, uses slim scrolling inside `max-height: 90vh`, and relies exclusively on theme tokens.
+- **`ManageTaxonomyModal` (`frontend/src/types/models.ts`, `frontend/src/api/taxonomy.ts`, `frontend/src/components/ManageTaxonomyModal.tsx`, `ManageTaxonomyModal.css`, `frontend/src/pages/LibraryView.tsx`):** Added `pruneUnusedTaxonomy`, opened the modal from a **Manage Taxonomy** button in the `LibraryView` header (available in both flat and folders views), with tabs for **Tags**, **People**, **Channels**, and **Categories**, per-item `video_count` badge, in-modal search filter, immediate delete for `0`-video items, stacked confirmation `Modal` for in-use items (`video_count > 0`, clarifying files on disk are never touched), and **Delete Unused (N)** / **Delete All Unused (M)** buttons. Mutations refresh taxonomy/videos and prune deleted IDs from active `FilterBar` filter state.
+- **Tests:** Added `test_taxonomy_video_counts_delete_fts_sync_and_prune_unused` in `backend/tests/test_layer3_taxonomy_filters.py` verifying `video_count` accuracy, single-kind and all-kind pruning, cross-library isolation, FTS5 sync on delete across `tags`/`people`/`channels`/`categories`, and `422`/`404` handling (**86 passed**).
 
 ## Multi-Category Support (v6 Schema) & FilterBar Chips Note
 - **SQLite v5→v6 migration (`backend/db/schema.py`):** Bumped `SCHEMA_VERSION = 6`, added `video_categories(library_id, video_id, category_id)` join table with composite cross-library FKs and `idx_video_categories_library_category`, idempotently backfilled non-null `videos.category_id` rows into `video_categories`, and cleared legacy `videos.category_id` values so `video_categories` is the single source of truth (guarded when migrating minimal legacy test DBs without `categories`).
