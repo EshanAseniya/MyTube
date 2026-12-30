@@ -71,7 +71,7 @@
 }
 
 .video-card__select:hover {
-  border-color: var(--color-text);
+  border-color: var(--color-overlay-text);
 }
 
 .video-card__select--checked {
@@ -133,7 +133,7 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-text);
+  color: var(--color-overlay-text);
   background-color: var(--color-overlay);
   border-radius: var(--radius-sm);
 }
@@ -200,13 +200,13 @@
 .video-card__play-btn--secondary {
   background-color: var(--color-overlay);
   border-color: var(--color-border-strong);
-  color: var(--color-text);
+  color: var(--color-overlay-text);
   font-weight: 600;
 }
 
 .video-card__play-btn--secondary:hover:not(:disabled) {
-  background-color: var(--color-surface-hover);
-  border-color: var(--color-text-secondary);
+  background-color: var(--color-overlay-strong);
+  border-color: var(--color-overlay-text);
 }
 
 .video-card__progress {

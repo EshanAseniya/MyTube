@@ -1,8 +1,8 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 6 — Multi-Window `mpv` Player, IPC Progress & View History
-- **Next Layer:** Layer 7 — Desktop Launcher, Shortcut Script & Polish
+- **Completed Layer:** Layer 7 — Desktop Launcher, Shortcut Script & Final Polish (**Project Complete**)
+- **Next Layer:** None (all planned layers 0–7 implemented and verified)
 
 ## Portable Binary Status
 - `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
@@ -11,10 +11,22 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **45 passed**, 0 skipped, 1 non-blocking warning (includes Layer 0–5 tests plus Layer 6 `mpv` command builder, IPC JSON parser, watched-threshold & start-position helpers, concurrent multi-window pipe isolation, strict two-library view-history isolation, 503/409/404 structured errors, graceful shutdown flush, and live 2-window headless `mpv.exe` Windows named-pipe IPC + natural EOF smoke tests)
+- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **56 passed**, 0 skipped, 1 non-blocking warning (Layers 0–6 plus Layer 7 shutdown endpoint/loopback guard, favicon serving, launcher reuse/conflict/browser fallback, and PowerShell script syntax/WhatIf checks)
+- Live launcher smoke test: `scripts/launcher.py --port 18765 --no-browser` → **started**, second run → **reused**, `GET /`, `/api/health`, `/favicon.ico`, `/favicon.svg` → **200 OK**, `scripts/stop_mytube.ps1 -Port 18765` → **stopped cleanly** (`status=down`, zero hanging pipes)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`)
 - Hardcoded theme token check outside `frontend/src/themes/` → 0 hardcoded hex, `rgb`/`rgba`, `hsl`/`hsla`, raw `border-radius`, or raw `box-shadow` values
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
+- Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
+- Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Layer 7 Notes
+- `backend/app.py` and `backend/server.py` add a loopback-only `POST /api/shutdown` endpoint (using FastAPI `BackgroundTasks` to flush the response before setting `uvicorn.Server.should_exit = True`, triggering clean `lifespan` shutdown for both `preview_queue` and `playback_manager`) and safe `pythonw.exe` stdio handling.
+- `scripts/launcher.py` and windowless `scripts/launch.pyw` start the backend with `.\.venv\Scripts\python.exe -m backend.server` (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, `close_fds=True` to avoid inheriting parent pipe handles, logs to gitignored `mytube-server.log`), wait for `/api/health`, reuse an already-running MyTube instance on `127.0.0.1:8765` (refusing non-MyTube port conflicts), and open Edge/Chrome in `--app=` mode with default-browser fallback. Supports `--status`, `--stop`, and `--no-browser`.
+- `scripts/stop_mytube.ps1` cleanly shuts down the background server via `POST /api/shutdown`.
+- `frontend/public/favicon.svg` and multi-size `frontend/public/favicon.ico` (16/32/48/64) eliminate `/favicon.ico` 404s and icon `scripts/create_desktop_shortcut.ps1` (idempotent, supports `-ShortcutPath` and `-WhatIf`, never auto-modifies the user's Desktop).
+- `frontend/src/themes/light.css`, `frontend/src/themes/registry.ts`, and `--color-overlay-text` / `--color-overlay-strong` tokens prove the swappable theme architecture end-to-end with proper overlay contrast in both dark and light modes; `App.tsx` adds a persisted header theme toggle, brand play mark matching the favicon, and confirmable **Quit** server button with clean stopped state.
+- Root `README.md` documents architecture, `./bin/` setup, launching/shortcut creation, theme customization, and backup/restore (`mytube.db` + regenerable `.cache/`).
+- `backend/tests/test_layer7_launcher.py` adds 11 unit/API/PowerShell tests covering shutdown, loopback guard, favicons, launcher reuse/conflict/fallback, and shortcut script parsing/`-WhatIf` safety.
 
 ## Layer 6 Notes
 - `backend/db/history_repo.py` keeps all playback progress and view-history SQL strictly inside `backend/db/` and scoped by `library_id`: `compute_watch_progress_state` (auto-promoting to `watched` at 90%+, EOF, or within 10s of end on videos > 15s), `compute_start_position` (returns `0.0` when `from_start=True`, already `watched`, or past threshold), `start_playback_history`, `update_playback_progress`, `list_view_history` (with optional search), `delete_view_history_entry`, and `clear_library_view_history`.

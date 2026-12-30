@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -48,6 +48,14 @@ class HealthResponse(BaseModel):
     binaries: dict[str, BinaryStatusModel]
 
 
+class ShutdownResponse(BaseModel):
+    app_name: str
+    status: Literal["shutting_down"]
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
 def create_app(
     *,
     bin_dir: Path | None = None,
@@ -56,6 +64,7 @@ def create_app(
     db_path: Path | None = None,
     media_processor: MediaProcessor | None = None,
     player_adapter: PlayerAdapter | None = None,
+    shutdown_callback: Callable[[], None] | None = None,
 ) -> FastAPI:
     resolved_db = db_path if db_path is not None else get_db_path()
     init_db(resolved_db)
@@ -101,6 +110,7 @@ def create_app(
     app.state.scan_manager = scan_manager
     app.state.preview_queue = preview_queue
     app.state.playback_manager = playback_manager
+    app.state.shutdown_callback = shutdown_callback
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -123,6 +133,22 @@ def create_app(
                 for key, info in statuses.items()
             },
         )
+
+    @app.post("/api/shutdown", response_model=ShutdownResponse)
+    def shutdown(
+        request: Request,
+        background_tasks: BackgroundTasks,
+    ) -> ShutdownResponse:
+        client_host = request.client.host if request.client else None
+        if client_host not in _LOOPBACK_HOSTS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Shutdown is only allowed from localhost.",
+            )
+        callback: Callable[[], None] | None = app.state.shutdown_callback
+        if callback is not None:
+            background_tasks.add_task(callback)
+        return ShutdownResponse(app_name=APP_NAME, status="shutting_down")
 
     app.include_router(build_libraries_router(resolved_db))
     app.include_router(build_scan_router(resolved_db, scan_manager))

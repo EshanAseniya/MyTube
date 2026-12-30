@@ -12,6 +12,11 @@ export interface HealthResponse {
   binaries: Record<string, BinaryStatus>;
 }
 
+export interface ShutdownResponse {
+  app_name: string;
+  status: "shutting_down";
+}
+
 export interface LibraryFolder {
   id: number;
   library_id: number;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getHealth } from "./api/client";
+import { getHealth, shutdownServer } from "./api/client";
 import {
   createLibrary,
   deleteLibrary,
@@ -10,6 +10,12 @@ import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
 import { LibraryModal } from "./components/LibraryModal";
 import { LibraryPicker } from "./pages/LibraryPicker";
 import { LibraryView } from "./pages/LibraryView";
+import {
+  applyTheme,
+  loadSavedTheme,
+  nextTheme,
+  type ThemeId,
+} from "./themes/registry";
 import type {
   HealthResponse,
   Library,
@@ -23,7 +29,8 @@ type ModalState =
   | { kind: "closed" }
   | { kind: "create" }
   | { kind: "edit"; library: Library }
-  | { kind: "delete"; library: Library };
+  | { kind: "delete"; library: Library }
+  | { kind: "quit" };
 
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -35,6 +42,13 @@ export function App() {
   );
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [deleting, setDeleting] = useState(false);
+  const [quitting, setQuitting] = useState(false);
+  const [serverStopped, setServerStopped] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   const loadLibraries = useCallback(async () => {
     setLibrariesError(null);
@@ -103,6 +117,38 @@ export function App() {
     }
   }
 
+  async function handleConfirmQuit() {
+    setQuitting(true);
+    try {
+      await shutdownServer();
+      setModal({ kind: "closed" });
+      setServerStopped(true);
+    } catch (err: unknown) {
+      setLibrariesError(
+        err instanceof Error ? err.message : "Failed to stop server"
+      );
+      setModal({ kind: "closed" });
+    } finally {
+      setQuitting(false);
+    }
+  }
+
+  if (serverStopped) {
+    return (
+      <div className="app-shell">
+        <main className="app-main app-stopped">
+          <div className="confirm-dialog app-stopped__card">
+            <h1 className="confirm-dialog__title">{appName} stopped</h1>
+            <p className="confirm-dialog__body">
+              The local backend shut down cleanly and flushed active playback
+              progress. You can close this window.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -111,12 +157,31 @@ export function App() {
           className="app-brand"
           onClick={() => setSelectedLibraryId(null)}
         >
-          <span className="app-brand__dot" aria-hidden="true" />
+          <span className="app-brand__mark" aria-hidden="true" />
           <span>{appName}</span>
         </button>
-        {selectedLibrary && (
-          <span className="app-header__context">{selectedLibrary.name}</span>
-        )}
+        <div className="app-header__right">
+          {selectedLibrary && (
+            <span className="app-header__context">{selectedLibrary.name}</span>
+          )}
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => setTheme((prev) => nextTheme(prev))}
+            title="Switch theme"
+            aria-label={`Switch theme (current: ${theme})`}
+          >
+            {theme === "dark" ? "Light theme" : "Dark theme"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger-ghost btn--sm"
+            onClick={() => setModal({ kind: "quit" })}
+            title="Stop the background MyTube server"
+          >
+            Quit
+          </button>
+        </div>
       </header>
 
       <main className="app-main">
@@ -191,6 +256,51 @@ export function App() {
                 disabled={deleting}
               >
                 {deleting ? "Deleting..." : "Delete Library"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {modal.kind === "quit" && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !quitting) {
+              setModal({ kind: "closed" });
+            }
+          }}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quit-server-title"
+          >
+            <h2 id="quit-server-title" className="confirm-dialog__title">
+              Quit {appName}?
+            </h2>
+            <p className="confirm-dialog__body">
+              This cleanly shuts down the local {appName} backend server and
+              saves any active playback progress. You can relaunch anytime from
+              the Desktop shortcut or launcher script.
+            </p>
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setModal({ kind: "closed" })}
+                disabled={quitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => void handleConfirmQuit()}
+                disabled={quitting}
+              >
+                {quitting ? "Stopping..." : "Stop Server"}
               </button>
             </div>
           </div>

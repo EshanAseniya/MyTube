@@ -31,16 +31,47 @@
   cursor: pointer;
 }
 
-.app-brand__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-accent);
+.app-brand__mark {
+  position: relative;
+  width: 24px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--color-accent);
+  background-color: var(--color-surface-elevated);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-brand__mark::after {
+  content: "";
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  border-style: solid;
+  border-width: 4px 0 4px 7px;
+  border-color: transparent transparent transparent var(--color-accent);
+}
+
+.app-header__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .app-header__context {
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
+}
+
+.app-stopped {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-stopped__card {
+  text-align: center;
 }
 
 .app-main {

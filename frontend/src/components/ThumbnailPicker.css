@@ -74,7 +74,7 @@
   padding: 1px var(--space-1);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--color-text);
+  color: var(--color-overlay-text);
   background-color: var(--color-overlay);
   border-radius: var(--radius-sm);
 }
