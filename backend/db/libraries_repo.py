@@ -32,6 +32,7 @@ class LibraryRecord:
     auto_seed_category: bool
     folders: list[LibraryFolderRecord]
     video_count: int
+    missing_count: int
     created_at: str
     updated_at: str
 
@@ -102,6 +103,7 @@ def _row_to_library(conn: sqlite3.Connection, row: sqlite3.Row) -> LibraryRecord
         auto_seed_category=bool(row["auto_seed_category"]),
         folders=_load_folders(conn, library_id),
         video_count=int(row["video_count"]),
+        missing_count=int(row["missing_count"]),
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
     )
@@ -119,7 +121,8 @@ def _fetch_library_row(
             l.auto_seed_category,
             l.created_at,
             l.updated_at,
-            (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id) AS video_count
+            (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
+            (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 1) AS missing_count
         FROM libraries l
         WHERE l.id = ?
         """,
@@ -139,7 +142,8 @@ def list_libraries(db_path: Path) -> list[LibraryRecord]:
                 l.auto_seed_category,
                 l.created_at,
                 l.updated_at,
-                (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id) AS video_count
+                (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
+                (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 1) AS missing_count
             FROM libraries l
             ORDER BY l.name COLLATE NOCASE ASC, l.id ASC
             """

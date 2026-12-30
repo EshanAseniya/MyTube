@@ -2,6 +2,7 @@ import { apiRequest } from "./client";
 import type {
   BulkUpdateVideosPayload,
   BulkUpdateVideosResponse,
+  PurgeMissingResponse,
   ScanStartPayload,
   ScanStatus,
   ThumbnailCandidatesResponse,
@@ -125,4 +126,22 @@ export function startLibraryScan(
 
 export function getScanStatus(libraryId: number): Promise<ScanStatus> {
   return apiRequest<ScanStatus>(`/api/libraries/${libraryId}/scan/status`);
+}
+
+export function deleteVideo(
+  libraryId: number,
+  videoId: number
+): Promise<void> {
+  return apiRequest<void>(`/api/libraries/${libraryId}/videos/${videoId}`, {
+    method: "DELETE",
+  });
+}
+
+export function deleteMissingVideos(
+  libraryId: number
+): Promise<PurgeMissingResponse> {
+  return apiRequest<PurgeMissingResponse>(
+    `/api/libraries/${libraryId}/videos/missing`,
+    { method: "DELETE" }
+  );
 }

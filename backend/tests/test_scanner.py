@@ -421,3 +421,73 @@ def test_scan_api_and_graceful_missing_binaries(tmp_path: Path) -> None:
     thumb_resp = client_ok.get(videos[0]["thumb_url"])
     assert thumb_resp.status_code == 200
     assert thumb_resp.content.startswith(b"\xff\xd8\xff")
+
+
+def test_library_counts_exclude_missing_and_delete_endpoints(tmp_path: Path) -> None:
+    root_a = tmp_path / "media_a"
+    root_b = tmp_path / "media_b"
+    clip_a1 = root_a / "a1.mp4"
+    clip_a2 = root_a / "a2.mp4"
+    clip_b1 = root_b / "b1.mp4"
+    _write_clip(clip_a1, b"A1_")
+    _write_clip(clip_a2, b"A2_")
+    _write_clip(clip_b1, b"B1_")
+
+    cache_dir = tmp_path / ".cache"
+    db_path = tmp_path / "counts.db"
+    app = create_app(
+        bin_dir=tmp_path / "empty_bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+        media_processor=FakeMediaProcessor(missing_binaries=False),
+    )
+    client = TestClient(app)
+
+    lib_a = client.post("/api/libraries", json={"name": "A", "folders": [str(root_a)]}).json()
+    lib_b = client.post("/api/libraries", json={"name": "B", "folders": [str(root_b)]}).json()
+
+    client.post(f"/api/libraries/{lib_a['id']}/scan")
+    app.state.scan_manager.wait_for(lib_a["id"], timeout=5.0)
+    client.post(f"/api/libraries/{lib_b['id']}/scan")
+    app.state.scan_manager.wait_for(lib_b["id"], timeout=5.0)
+
+    # Delete a1.mp4 from disk and rescan lib_a
+    clip_a1.unlink()
+    client.post(f"/api/libraries/{lib_a['id']}/scan")
+    st = app.state.scan_manager.wait_for(lib_a["id"], timeout=5.0)
+    assert st.missing == 1
+
+    # Library A reports video_count=1 (available) and missing_count=1
+    lib_a_after = client.get(f"/api/libraries/{lib_a['id']}").json()
+    assert lib_a_after["video_count"] == 1
+    assert lib_a_after["missing_count"] == 1
+
+    # Purge missing in A removes only missing row in A and its cached thumb
+    videos_a = client.get(f"/api/libraries/{lib_a['id']}/videos").json()
+    missing_a = next(v for v in videos_a if v["is_missing"])
+    thumb_file = cache_dir / f"{lib_a['id']}" / "thumbs" / f"{missing_a['id']}.jpg"
+    assert thumb_file.is_file()
+
+    # Cross-library single delete is rejected
+    assert client.delete(f"/api/libraries/{lib_b['id']}/videos/{missing_a['id']}").status_code == 404
+
+    purge = client.delete(f"/api/libraries/{lib_a['id']}/videos/missing")
+    assert purge.status_code == 200
+    assert purge.json() == {"removed_count": 1, "removed_ids": [missing_a["id"]]}
+    assert not thumb_file.exists()
+    assert clip_a2.is_file()
+    assert clip_b1.is_file()
+
+    lib_a_final = client.get(f"/api/libraries/{lib_a['id']}").json()
+    assert lib_a_final["video_count"] == 1
+    assert lib_a_final["missing_count"] == 0
+    assert len(client.get(f"/api/libraries/{lib_a['id']}/videos").json()) == 1
+
+    # Single delete works for library B DB entry without deleting file on disk
+    videos_b = client.get(f"/api/libraries/{lib_b['id']}/videos").json()
+    assert client.delete(f"/api/libraries/{lib_b['id']}/videos/{videos_b[0]['id']}").status_code == 204
+    assert clip_b1.is_file()
+    lib_b_final = client.get(f"/api/libraries/{lib_b['id']}").json()
+    assert lib_b_final["video_count"] == 0
+    assert lib_b_final["missing_count"] == 0
+    assert client.delete(f"/api/libraries/{lib_b['id']}/videos/{videos_b[0]['id']}").status_code == 404

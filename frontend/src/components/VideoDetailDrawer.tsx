@@ -19,6 +19,7 @@ interface VideoDetailDrawerProps {
   onPlay: (video: VideoItem, fromStart: boolean) => Promise<void> | void;
   onClose: () => void;
   onVideoUpdated: (updated: VideoItem) => void;
+  onDeleteMissing?: (video: VideoItem) => void;
   onTaxonomyChanged: () => void;
   onFilterTag: (tagId: number) => void;
   onFilterPerson: (personId: number) => void;
@@ -57,6 +58,7 @@ export function VideoDetailDrawer({
   onPlay,
   onClose,
   onVideoUpdated,
+  onDeleteMissing,
   onTaxonomyChanged,
   onFilterTag,
   onFilterPerson,
@@ -249,6 +251,15 @@ export function VideoDetailDrawer({
                   onClick={() => void onPlay(video, true)}
                 >
                   ↺ Play from start
+                </button>
+              )}
+              {video.is_missing && onDeleteMissing && (
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost btn--sm"
+                  onClick={() => onDeleteMissing(video)}
+                >
+                  Remove from Library
                 </button>
               )}
             </div>

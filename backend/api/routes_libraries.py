@@ -32,6 +32,7 @@ class LibraryOut(BaseModel):
     auto_seed_category: bool
     folders: list[LibraryFolderOut]
     video_count: int
+    missing_count: int
     created_at: str
     updated_at: str
 
@@ -76,6 +77,7 @@ def _to_library_out(record: LibraryRecord) -> LibraryOut:
         auto_seed_category=record.auto_seed_category,
         folders=[LibraryFolderOut(**asdict(folder)) for folder in record.folders],
         video_count=record.video_count,
+        missing_count=record.missing_count,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )

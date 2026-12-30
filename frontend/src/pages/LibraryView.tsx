@@ -9,6 +9,8 @@ import {
 } from "../api/previews";
 import { getLibraryTaxonomy } from "../api/taxonomy";
 import {
+  deleteMissingVideos,
+  deleteVideo,
   getScanStatus,
   getVideo,
   listVideos,
@@ -66,6 +68,11 @@ const DEFAULT_FILTERS: VideoFilterState = {
   randomSeed: null,
 };
 
+type DeleteConfirmState =
+  | { kind: "closed" }
+  | { kind: "single"; video: VideoItem }
+  | { kind: "all_missing"; count: number };
+
 export function LibraryView({
   library,
   historyOpen,
@@ -104,6 +111,10 @@ export function LibraryView({
   const lastPreviewReadyRef = useRef<number>(0);
   const [seedChannel, setSeedChannel] = useState(library.auto_seed_channel);
   const [seedCategory, setSeedCategory] = useState(library.auto_seed_category);
+  const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState>({
+    kind: "closed",
+  });
+  const [deletingVideos, setDeletingVideos] = useState(false);
 
   useEffect(() => {
     setSeedChannel(library.auto_seed_channel);
@@ -126,6 +137,7 @@ export function LibraryView({
     setPreviewError(null);
     setPreviewStatus(null);
     lastPreviewReadyRef.current = 0;
+    setDeleteConfirm({ kind: "closed" });
     setLoading(true);
   }, [library.id, library.auto_seed_channel, library.auto_seed_category]);
 
@@ -596,6 +608,59 @@ export function LibraryView({
     }
   }
 
+  async function handleConfirmDeleteVideos() {
+    if (deleteConfirm.kind === "closed") return;
+    setDeletingVideos(true);
+    setPlaybackError(null);
+    try {
+      if (deleteConfirm.kind === "single") {
+        const target = deleteConfirm.video;
+        await deleteVideo(library.id, target.id);
+        setVideos((prev) => prev.filter((item) => item.id !== target.id));
+        if (selectedVideoId === target.id) {
+          setSelectedVideoId(null);
+          setSelectedVideoFallback(null);
+        }
+        setScanStatus((prev) =>
+          prev && prev.missing > 0
+            ? { ...prev, missing: Math.max(0, prev.missing - 1) }
+            : prev
+        );
+        showNotice(`Removed "${target.title}" from library`);
+      } else {
+        const res = await deleteMissingVideos(library.id);
+        const removedSet = new Set(res.removed_ids);
+        setVideos((prev) => prev.filter((item) => !removedSet.has(item.id)));
+        if (selectedVideoId !== null && removedSet.has(selectedVideoId)) {
+          setSelectedVideoId(null);
+          setSelectedVideoFallback(null);
+        }
+        setScanStatus((prev) =>
+          prev ? { ...prev, missing: 0 } : prev
+        );
+        showNotice(
+          `Removed ${res.removed_count} missing video${res.removed_count === 1 ? "" : "s"} from library`
+        );
+      }
+      setDeleteConfirm({ kind: "closed" });
+      void fetchTaxonomy();
+      onVideosChanged?.();
+    } catch (err: unknown) {
+      setPlaybackError(
+        err instanceof Error ? err.message : "Failed to remove missing video(s)"
+      );
+      setDeleteConfirm({ kind: "closed" });
+    } finally {
+      setDeletingVideos(false);
+    }
+  }
+
+  const availableCount = useMemo(
+    () => videos.reduce((acc, item) => acc + (item.is_missing ? 0 : 1), 0),
+    [videos]
+  );
+  const visibleMissingCount = videos.length - availableCount;
+
   const selectedVideo =
     selectedVideoId === null
       ? null
@@ -612,10 +677,27 @@ export function LibraryView({
             <div className="library-view__heading">
               <h2 className="library-view__title">{library.name}</h2>
               <span className="library-view__count">
-                {videos.length} video{videos.length === 1 ? "" : "s"}
+                {availableCount} video{availableCount === 1 ? "" : "s"}
+                {visibleMissingCount > 0
+                  ? ` (+${visibleMissingCount} missing)`
+                  : ""}
               </span>
             </div>
             <div className="library-view__header-actions">
+              {library.missing_count > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost btn--sm"
+                  onClick={() =>
+                    setDeleteConfirm({
+                      kind: "all_missing",
+                      count: library.missing_count,
+                    })
+                  }
+                >
+                  Clean Up Missing ({library.missing_count})
+                </button>
+              )}
               <button
                 type="button"
                 className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
@@ -822,6 +904,9 @@ export function LibraryView({
             setSelectedVideoFallback(null);
           }}
           onVideoUpdated={handleVideoUpdated}
+          onDeleteMissing={(item) =>
+            setDeleteConfirm({ kind: "single", video: item })
+          }
           onTaxonomyChanged={() => void fetchTaxonomy()}
           onFilterTag={handlePillFilterTag}
           onFilterPerson={handlePillFilterPerson}
@@ -841,6 +926,58 @@ export function LibraryView({
           }
           onOpenVideoDetail={(videoId) => void handleOpenVideoDetailById(videoId)}
         />
+      )}
+
+      {deleteConfirm.kind !== "closed" && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deletingVideos) {
+              setDeleteConfirm({ kind: "closed" });
+            }
+          }}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="remove-missing-title"
+          >
+            <h2 id="remove-missing-title" className="confirm-dialog__title">
+              {deleteConfirm.kind === "single"
+                ? `Remove "${deleteConfirm.video.title}"?`
+                : `Clean up ${deleteConfirm.count} missing video${deleteConfirm.count === 1 ? "" : "s"}?`}
+            </h2>
+            <p className="confirm-dialog__body">
+              {deleteConfirm.kind === "single"
+                ? "This removes the missing entry and its cached metadata (tags, people, view history, thumbnail, and preview) from MyTube. Files on disk are never touched."
+                : "This removes all missing entries and their cached metadata (tags, people, view history, thumbnails, and previews) from this library. Files on disk are never touched."}
+            </p>
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setDeleteConfirm({ kind: "closed" })}
+                disabled={deletingVideos}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => void handleConfirmDeleteVideos()}
+                disabled={deletingVideos}
+              >
+                {deletingVideos
+                  ? "Removing..."
+                  : deleteConfirm.kind === "single"
+                    ? "Remove Entry"
+                    : `Remove ${deleteConfirm.count} Missing`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

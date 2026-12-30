@@ -31,6 +31,7 @@ export interface Library {
   auto_seed_category: boolean;
   folders: LibraryFolder[];
   video_count: number;
+  missing_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -316,4 +317,9 @@ export interface SettingsResponse {
 export interface PickFolderResponse {
   path: string | null;
   cancelled: boolean;
+}
+
+export interface PurgeMissingResponse {
+  removed_count: number;
+  removed_ids: number[];
 }

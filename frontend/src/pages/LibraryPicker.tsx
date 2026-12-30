@@ -67,6 +67,9 @@ export function LibraryPicker({
                   <h3 className="library-card__name">{library.name}</h3>
                   <span className="library-card__badge">
                     {formatCount(library.video_count, "video", "videos")}
+                    {library.missing_count > 0
+                      ? ` (+${library.missing_count} missing)`
+                      : ""}
                   </span>
                 </div>
                 <p className="library-card__folders-count">

@@ -11,7 +11,7 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **68 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **69 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
@@ -32,6 +32,12 @@
 ## Library Count Sync Note
 - Stabilized the `onVideosChanged` callback passed from `frontend/src/App.tsx` to `LibraryView` (`loadLibraries` directly instead of an inline arrow function) so the scan-status polling effect is not torn down on unrelated re-renders, and triggered `loadLibraries()` when navigating back to the Library Picker (`handleGoPicker`).
 - Updated `handleStartScan` in `frontend/src/pages/LibraryView.tsx` to also refresh videos, taxonomy, and the shared `libraries` list immediately if `startLibraryScan` returns a non-`running` state (fast scan completion).
+
+## Missing Video Counts & Cleanup Note
+- **Separate missing counts (`backend/db/libraries_repo.py`, `backend/api/routes_libraries.py`):** `video_count` now counts only available files (`is_missing = 0`) and a new `missing_count` field counts flagged missing rows (`is_missing = 1`). No schema migration required.
+- **Manual cleanup endpoints (`backend/db/videos_repo.py`, `backend/api/routes_videos.py`):** Added `delete_video` and `delete_missing_videos` (strictly scoped by `library_id`; cascades to `video_tags`, `video_people`, `view_history`, and `videos_fts`) plus `DELETE /api/libraries/{id}/videos/missing` and `DELETE /api/libraries/{id}/videos/{vid}`. Post-commit cleanup deletes only cached thumbnail/preview/candidate files inside `cache_dir` (never touches user video files on disk).
+- **Frontend UI (`models.ts`, `api/videos.ts`, `Sidebar.tsx`, `LibraryPicker.tsx`, `VideoDetailDrawer.tsx`, `LibraryView.tsx`):** Library Picker badge and Library View header show `N videos (+M missing)` when missing rows exist; Sidebar keeps compact `video_count` with a descriptive `title` tooltip. Added **Clean Up Missing (N)** in the Library View header and **Remove from Library** on missing entries in `VideoDetailDrawer`, both behind a confirmation dialog that refreshes videos, taxonomy, scan status, and shared library counts.
+- Added `test_library_counts_exclude_missing_and_delete_endpoints` in `backend/tests/test_scanner.py` (`69 passed`).
 
 ## Button/Pill Spacing & App Window Size Persistence Notes
 - **Proportional button/pill/badge spacing (`frontend/src/themes/tokens.css` & component CSS):** Added semantic `em`-scaled control, button, pill, badge, and line-height tokens (`--leading-tight`/`--leading-snug`/`--leading-normal`, `--btn-padding-*`/`--btn-min-height`, `--btn-sm-*`, `--pill-*`, `--badge-*`, `--control-*`). Replaced fixed `px` / unscaled `rem` paddings and missing `line-height` rules across `App.css`, `Sidebar.css`, `VideoCard.css`, `FilterBar.css`, `VideoDetailDrawer.css`, `BulkActionBar.css`, `HistoryDrawer.css`, `BinaryStatusBanner.css`, `GridSizeSlider.css`, `LibraryModal.css`, `PreviewQueueBar.css`, `ScanStatusBar.css`, `ThumbnailPicker.css`, `LibraryPicker.css`, `LibraryView.css`, and `SettingsPage.css` so buttons, taxonomy pills, chips, badges, and inputs scale comfortably across `85%`–`130%`. Updated `html`/`body`/`#root` + `.app-shell` so shrinking below `--app-min-width` (`760px`) / `--app-min-height` (`480px`) scrolls cleanly instead of clipping or crushing controls.

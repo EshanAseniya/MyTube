@@ -112,6 +112,11 @@ export function Sidebar({
                       className={`sidebar__lib-item${isActive ? " sidebar__lib-item--active" : ""}`}
                       onClick={() => onSelectLibrary(lib)}
                       aria-current={isActive ? "true" : undefined}
+                      title={
+                        lib.missing_count > 0
+                          ? `${lib.name} — ${lib.video_count} video${lib.video_count === 1 ? "" : "s"} (${lib.missing_count} missing)`
+                          : undefined
+                      }
                     >
                       <span className="sidebar__lib-name">{lib.name}</span>
                       <span className="sidebar__lib-count">

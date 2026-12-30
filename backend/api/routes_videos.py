@@ -5,7 +5,7 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from backend.db.libraries_repo import get_library
@@ -13,6 +13,7 @@ from backend.db.videos_repo import (
     UNSET,
     BulkMode,
     BulkTaxonomyOp,
+    DeletedVideoCacheRef,
     InvalidTaxonomyReferenceError,
     MatchMode,
     SortMode,
@@ -22,6 +23,8 @@ from backend.db.videos_repo import (
     WatchStatus,
     WatchStatusFilter,
     bulk_update_videos,
+    delete_missing_videos,
+    delete_video,
     get_video,
     list_videos,
     set_video_thumb_path,
@@ -108,6 +111,33 @@ class ThumbnailCandidatesOut(BaseModel):
 
 class ThumbnailSelectIn(BaseModel):
     candidate_index: int = Field(..., ge=0, le=4)
+
+
+class PurgeMissingOut(BaseModel):
+    removed_count: int
+    removed_ids: list[int]
+
+
+def _remove_video_cache_files(
+    cache_dir: Path,
+    library_id: int,
+    ref: DeletedVideoCacheRef,
+) -> None:
+    cache_root = cache_dir.resolve()
+    for rel in (ref.thumb_path, ref.preview_path):
+        if not rel:
+            continue
+        try:
+            target = (cache_root / rel).resolve()
+            if target.is_relative_to(cache_root) and target.is_file():
+                target.unlink(missing_ok=True)
+        except OSError:
+            pass
+    candidates_dir = (
+        cache_root / str(library_id) / "thumbs" / "candidates" / str(ref.video_id)
+    ).resolve()
+    if candidates_dir.is_relative_to(cache_root) and candidates_dir.is_dir():
+        shutil.rmtree(candidates_dir, ignore_errors=True)
 
 
 def _to_video_out(record: VideoRecord) -> VideoOut:
@@ -397,5 +427,28 @@ def build_videos_router(
         updated = get_video(db_path, library_id, video_id)
         assert updated is not None
         return _to_video_out(updated)
+
+    @router.delete("/missing", response_model=PurgeMissingOut)
+    def api_delete_missing_videos(library_id: int) -> PurgeMissingOut:
+        _require_library(library_id)
+        removed = delete_missing_videos(db_path, library_id)
+        for ref in removed:
+            _remove_video_cache_files(cache_dir, library_id, ref)
+        return PurgeMissingOut(
+            removed_count=len(removed),
+            removed_ids=[ref.video_id for ref in removed],
+        )
+
+    @router.delete("/{video_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def api_delete_video(library_id: int, video_id: int) -> Response:
+        _require_library(library_id)
+        try:
+            ref = delete_video(db_path, library_id, video_id)
+        except VideoNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        _remove_video_cache_files(cache_dir, library_id, ref)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

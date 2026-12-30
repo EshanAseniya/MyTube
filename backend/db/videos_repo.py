@@ -1543,3 +1543,78 @@ def count_library_preview_stats(
         }
     finally:
         conn.close()
+
+
+@dataclass(frozen=True)
+class DeletedVideoCacheRef:
+    video_id: int
+    thumb_path: str | None
+    preview_path: str | None
+
+
+def delete_video(
+    db_path: Path,
+    library_id: int,
+    video_id: int,
+) -> DeletedVideoCacheRef:
+    """Delete a single video row (and cascaded metadata/FTS) from a library."""
+    conn = connect(db_path)
+    try:
+        with conn:
+            row = conn.execute(
+                """
+                SELECT id, thumb_path, preview_path
+                FROM videos
+                WHERE library_id = ? AND id = ?
+                """,
+                (library_id, video_id),
+            ).fetchone()
+            if row is None:
+                raise VideoNotFoundError(
+                    f"Video {video_id} not found in library {library_id}"
+                )
+            conn.execute(
+                "DELETE FROM videos WHERE library_id = ? AND id = ?",
+                (library_id, video_id),
+            )
+            return DeletedVideoCacheRef(
+                video_id=int(row["id"]),
+                thumb_path=row["thumb_path"],
+                preview_path=row["preview_path"],
+            )
+    finally:
+        conn.close()
+
+
+def delete_missing_videos(
+    db_path: Path,
+    library_id: int,
+) -> list[DeletedVideoCacheRef]:
+    """Delete all is_missing=1 video rows (and cascaded metadata/FTS) in a library."""
+    conn = connect(db_path)
+    try:
+        with conn:
+            rows = conn.execute(
+                """
+                SELECT id, thumb_path, preview_path
+                FROM videos
+                WHERE library_id = ? AND is_missing = 1
+                """,
+                (library_id,),
+            ).fetchall()
+            if not rows:
+                return []
+            conn.execute(
+                "DELETE FROM videos WHERE library_id = ? AND is_missing = 1",
+                (library_id,),
+            )
+            return [
+                DeletedVideoCacheRef(
+                    video_id=int(row["id"]),
+                    thumb_path=row["thumb_path"],
+                    preview_path=row["preview_path"],
+                )
+                for row in rows
+            ]
+    finally:
+        conn.close()
