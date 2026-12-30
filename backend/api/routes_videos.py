@@ -116,6 +116,11 @@ def _to_video_out(record: VideoRecord) -> VideoOut:
         if record.thumb_path
         else None
     )
+    preview_url = (
+        f"/cache/{record.preview_path}?v={record.preview_version}"
+        if record.preview_path
+        else None
+    )
     return VideoOut(
         id=record.id,
         library_id=record.library_id,
@@ -137,7 +142,7 @@ def _to_video_out(record: VideoRecord) -> VideoOut:
         tags=[TaxonomyRefOut(id=t.id, name=t.name) for t in record.tags],
         people=[TaxonomyRefOut(id=p.id, name=p.name) for p in record.people],
         thumb_url=thumb_url,
-        preview_url=f"/cache/{record.preview_path}" if record.preview_path else None,
+        preview_url=preview_url,
         preview_status=record.preview_status,
         resume_position=record.resume_position,
         watch_count=record.watch_count,

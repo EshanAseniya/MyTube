@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VideoItem } from "../types/models";
 import "./VideoCard.css";
+
+const HOVER_PREVIEW_DELAY_MS = 300;
 
 interface VideoCardProps {
   video: VideoItem;
@@ -62,10 +64,75 @@ export function VideoCard({
   onFilterCategory,
 }: VideoCardProps) {
   const [thumbFailed, setThumbFailed] = useState(false);
+  const [previewActive, setPreviewActive] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const canPreview =
+    Boolean(video.preview_url) &&
+    !selectionMode &&
+    !video.is_missing &&
+    !previewFailed;
 
   useEffect(() => {
     setThumbFailed(false);
   }, [video.thumb_url]);
+
+  useEffect(() => {
+    setPreviewFailed(false);
+    setPreviewReady(false);
+    setPreviewActive(false);
+  }, [video.preview_url]);
+
+  useEffect(() => {
+    if (canPreview) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      previewVideoRef.current.pause();
+    }
+    setPreviewActive(false);
+    setPreviewReady(false);
+  }, [canPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      if (previewVideoRef.current) {
+        previewVideoRef.current.pause();
+      }
+    };
+  }, []);
+
+  function handleMouseEnter() {
+    if (!canPreview) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setPreviewActive(true);
+    }, HOVER_PREVIEW_DELAY_MS);
+  }
+
+  function handleMouseLeave() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      previewVideoRef.current.pause();
+    }
+    setPreviewActive(false);
+    setPreviewReady(false);
+  }
 
   const durationLabel = formatDuration(video.duration);
   const resolutionLabel =
@@ -133,6 +200,8 @@ export function VideoCard({
       className={cardClass}
       title={video.file_path}
       onClick={handleCardClick}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       role="button"
       tabIndex={0}
       aria-pressed={selectionMode ? isSelected : undefined}
@@ -151,6 +220,26 @@ export function VideoCard({
           <div className="video-card__placeholder">
             {getExtension(video.filename)}
           </div>
+        )}
+        {previewActive && canPreview && video.preview_url && (
+          <video
+            ref={previewVideoRef}
+            className={`video-card__preview${previewReady ? " video-card__preview--ready" : ""}`}
+            src={video.preview_url}
+            muted
+            loop
+            playsInline
+            autoPlay
+            preload="metadata"
+            aria-hidden="true"
+            onCanPlay={() => setPreviewReady(true)}
+            onPlaying={() => setPreviewReady(true)}
+            onError={() => {
+              setPreviewFailed(true);
+              setPreviewActive(false);
+              setPreviewReady(false);
+            }}
+          />
         )}
         {onToggleSelect && (
           <button

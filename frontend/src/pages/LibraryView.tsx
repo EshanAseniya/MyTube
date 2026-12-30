@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  cancelPreviewQueue,
+  getPreviewQueueStatus,
+  pausePreviewQueue,
+  resumePreviewQueue,
+  startPreviewQueue,
+} from "../api/previews";
 import { getLibraryTaxonomy } from "../api/taxonomy";
 import { getScanStatus, listVideos, startLibraryScan } from "../api/videos";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
+import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
 import { VideoDetailDrawer } from "../components/VideoDetailDrawer";
 import type {
   Library,
   LibraryTaxonomy,
+  PreviewQueueStatus,
   ScanStatus,
   VideoFilterState,
   VideoItem,
@@ -23,6 +32,7 @@ interface LibraryViewProps {
 }
 
 const SCAN_POLL_MS = 450;
+const PREVIEW_POLL_MS = 1000;
 const SEARCH_DEBOUNCE_MS = 200;
 
 const EMPTY_TAXONOMY: LibraryTaxonomy = {
@@ -64,6 +74,12 @@ export function LibraryView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [previewStatus, setPreviewStatus] = useState<PreviewQueueStatus | null>(
+    null
+  );
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const lastPreviewReadyRef = useRef<number>(0);
   const [seedChannel, setSeedChannel] = useState(library.auto_seed_channel);
   const [seedCategory, setSeedCategory] = useState(library.auto_seed_category);
 
@@ -78,6 +94,9 @@ export function LibraryView({
     setSelectionAnchorId(null);
     setTaxonomy(EMPTY_TAXONOMY);
     setScanError(null);
+    setPreviewError(null);
+    setPreviewStatus(null);
+    lastPreviewReadyRef.current = 0;
     setLoading(true);
   }, [library.id, library.auto_seed_channel, library.auto_seed_category]);
 
@@ -152,10 +171,47 @@ export function LibraryView({
       .catch(() => {
         // Ignore initial status lookup error.
       });
+    getPreviewQueueStatus(library.id)
+      .then((status) => {
+        if (!cancelled) {
+          setPreviewStatus(status);
+          lastPreviewReadyRef.current = status.ready_videos;
+        }
+      })
+      .catch(() => {
+        // Ignore initial preview status lookup error.
+      });
     return () => {
       cancelled = true;
     };
   }, [library.id, fetchTaxonomy]);
+
+  useEffect(() => {
+    if (previewStatus?.state !== "running") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      getPreviewQueueStatus(library.id)
+        .then((next) => {
+          setPreviewStatus(next);
+          if (
+            next.ready_videos !== lastPreviewReadyRef.current ||
+            next.state !== "running"
+          ) {
+            lastPreviewReadyRef.current = next.ready_videos;
+            void fetchVideos();
+          }
+        })
+        .catch((err: unknown) => {
+          setPreviewError(
+            err instanceof Error
+              ? err.message
+              : "Failed to poll preview queue status"
+          );
+        });
+    }, PREVIEW_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [library.id, previewStatus?.state, fetchVideos]);
 
   useEffect(() => {
     if (scanStatus?.state !== "running") {
@@ -169,6 +225,12 @@ export function LibraryView({
             void fetchVideos();
             void fetchTaxonomy();
             onVideosChanged?.();
+            void getPreviewQueueStatus(library.id)
+              .then((st) => {
+                setPreviewStatus(st);
+                lastPreviewReadyRef.current = st.ready_videos;
+              })
+              .catch(() => {});
           }
         })
         .catch((err: unknown) => {
@@ -198,6 +260,26 @@ export function LibraryView({
       setScanError(
         err instanceof Error ? err.message : "Failed to start library scan"
       );
+    }
+  }
+
+  async function handlePreviewAction(
+    action: () => Promise<PreviewQueueStatus>,
+    fallbackMessage: string
+  ) {
+    setPreviewError(null);
+    setPreviewBusy(true);
+    try {
+      const next = await action();
+      setPreviewStatus(next);
+      lastPreviewReadyRef.current = next.ready_videos;
+      if (next.state === "completed") {
+        void fetchVideos();
+      }
+    } catch (err: unknown) {
+      setPreviewError(err instanceof Error ? err.message : fallbackMessage);
+    } finally {
+      setPreviewBusy(false);
     }
   }
 
@@ -423,6 +505,36 @@ export function LibraryView({
         onScan={() => void handleStartScan()}
         disabled={library.folders.length === 0}
         actionError={scanError}
+      />
+
+      <PreviewQueueBar
+        status={previewStatus}
+        busy={previewBusy}
+        actionError={previewError}
+        onStart={() =>
+          void handlePreviewAction(
+            () => startPreviewQueue(library.id),
+            "Failed to start hover preview generation"
+          )
+        }
+        onPause={() =>
+          void handlePreviewAction(
+            () => pausePreviewQueue(library.id),
+            "Failed to pause hover preview queue"
+          )
+        }
+        onResume={() =>
+          void handlePreviewAction(
+            () => resumePreviewQueue(library.id),
+            "Failed to resume hover preview queue"
+          )
+        }
+        onCancel={() =>
+          void handlePreviewAction(
+            () => cancelPreviewQueue(library.id),
+            "Failed to cancel hover preview queue"
+          )
+        }
       />
 
       <FilterBar

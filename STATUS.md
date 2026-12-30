@@ -1,20 +1,28 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 4 — Bulk Selection & Bulk Editing
-- **Next Layer:** Layer 5 — Phase 2 Background WebM Hover Previews
+- **Completed Layer:** Layer 5 — Background Preview Queue & Hover WebM Previews
+- **Next Layer:** Layer 6 — Multi-Window `mpv` Player, IPC Progress & View History
 
 ## Portable Binary Status
-- `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3)
+- `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
 - `./bin/ffprobe.exe`: present (110.4 MB) — detected by `/api/health`, live probe smoke test **passed** (Layer 2)
 - `./bin/mpv/mpv.exe`: present (126.6 MB, helper files intact in `./bin/mpv/`) — detected by `/api/health`
-- **Pending live smoke tests:** WebM hover preview stitch (Layer 5), 2-window `mpv` playback & IPC resume (Layer 6).
+- **Pending live smoke tests:** 2-window `mpv` playback & IPC resume (Layer 6).
 
 ## Verification Commands & Results
-- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **29 passed**, 0 skipped, 1 non-blocking warning (includes Layer 0–3 tests plus Layer 4 bulk Add/Remove/Replace semantics, single-field Set/Clear, FTS5 updates after bulk edits, empty/invalid payload rejection, and strict two-library isolation + atomic rollback)
+- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **36 passed**, 0 skipped, 1 non-blocking warning (includes Layer 0–4 tests plus Layer 5 timestamp planning, `ffmpeg` error codes, queue lifecycle, restart resumability, pause/resume/cancel/prioritize, `binary_missing` safety, schema v2→v3 migration, strict library isolation, and live stitched 8s + short 1s WebM smoke test)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`)
 - Hardcoded theme token check outside `frontend/src/themes/` → 0 hardcoded hex, `rgb`/`rgba`, `hsl`/`hsla`, raw `border-radius`, or raw `box-shadow` values
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
+
+## Layer 5 Notes
+- `backend/media/interfaces.py` and `backend/media/ffmpeg_processor.py` add `PreviewResult` and `generate_preview` encoding compact muted VP9 WebM hover previews (`320px` wide, `12fps`, `-an`, `-deadline realtime -cpu-used 8 -row-mt 1 -crf 40 -b:v 0 -threads 2`) stitched from 5 evenly-spaced `1.0s` segments via fast `-ss` input seeking (falling back to a single continuous pass up to `5.0s` for clips `<= 6.0s` or if stitching fails), running at `BELOW_NORMAL_PRIORITY_CLASS` with `CREATE_NO_WINDOW` on Windows, supporting cooperative cancellation, writing atomically via `.tmp.webm` + `os.replace`, and keeping user video folders strictly read-only.
+- `backend/db/schema.py` bumps `SCHEMA_VERSION = 3` and adds `preview_version INTEGER NOT NULL DEFAULT 1` to `videos` with automatic migration from v1/v2 databases.
+- `backend/db/videos_repo.py` adds `PreviewCandidate`, `list_videos_for_preview`, `set_video_preview_ready`, `set_video_preview_status`, and `count_library_preview_stats` (all strictly scoped by `library_id`).
+- `backend/media/preview_queue.py` adds a throttled (`max_workers=1` default) background `PreviewQueueManager` supporting per-library enqueue/start, pause (interrupts active job and requeues at front), resume, cancel, priority bump (`prioritize`), restart-safe skipping of valid existing `.webm` files and missing videos, clean `binary_missing` halting without marking videos failed, per-video failure isolation without stalling, and graceful `shutdown()` wired into FastAPI `lifespan`.
+- `backend/api/routes_previews.py` exposes `GET /status`, `POST /start`, `POST /pause`, `POST /resume`, `POST /cancel`, and `POST /prioritize` under `/api/libraries/{library_id}/previews/`; `backend/api/routes_videos.py` returns cache-busted `preview_url` (`/cache/{preview_path}?v={preview_version}`).
+- `frontend/src/types/models.ts` and `frontend/src/api/previews.ts` add typed preview queue models and API helpers; `frontend/src/components/VideoCard.tsx` / `.css` add a `300ms` hover intent delay before mounting/playing the muted looping `<video>` preview with crossfade over the Phase 1 static thumbnail (always kept underneath) and clean pause/unmount on mouse leave or selection mode; `frontend/src/components/PreviewQueueBar.tsx` / `.css` add a compact theme-token-only queue status/control strip integrated into `frontend/src/pages/LibraryView.tsx` with live polling and automatic video refresh as previews complete.
 
 ## Layer 4 Notes
 - `backend/db/videos_repo.py` adds `BulkTaxonomyOp` and `bulk_update_videos` inside a single explicit SQLite transaction (`BEGIN IMMEDIATE` with rollback on any error), verifying every `video_id` and taxonomy ID belongs to `library_id` in chunks (for large selections), supporting `add`/`remove`/`replace` for Tags & People plus Set/Clear for Channel & Category and Set for Watch Status, and re-syncing `videos_fts` for every affected video.

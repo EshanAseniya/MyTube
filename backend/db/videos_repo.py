@@ -25,6 +25,7 @@ WatchStatusFilter = Literal["all", "unwatched", "in_progress", "watched"]
 BulkMode = Literal["add", "remove", "replace"]
 
 VALID_WATCH_STATUSES: frozenset[str] = frozenset({"unwatched", "in_progress", "watched"})
+VALID_PREVIEW_STATUSES: frozenset[str] = frozenset({"pending", "ready", "failed"})
 VALID_BULK_MODES: frozenset[str] = frozenset({"add", "remove", "replace"})
 _FTS_TOKEN_RE = re.compile(r"[0-9A-Za-z\u0080-\uffff]+")
 _HYDRATE_CHUNK_SIZE = 500
@@ -83,6 +84,17 @@ class VideoScanState:
 
 
 @dataclass(frozen=True)
+class PreviewCandidate:
+    id: int
+    library_id: int
+    file_path: str
+    duration: float | None
+    preview_path: str | None
+    preview_status: str
+    is_missing: bool
+
+
+@dataclass(frozen=True)
 class VideoRecord:
     id: int
     library_id: int
@@ -105,6 +117,7 @@ class VideoRecord:
     thumb_path: str | None
     thumb_version: int
     preview_path: str | None
+    preview_version: int
     preview_status: str
     resume_position: float
     watch_count: int
@@ -670,6 +683,7 @@ def _row_to_video_record(
         thumb_path=str(row["thumb_path"]) if row["thumb_path"] is not None else None,
         thumb_version=int(row["thumb_version"]),
         preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
+        preview_version=int(row["preview_version"]),
         preview_status=str(row["preview_status"]),
         resume_position=float(row["resume_position"]),
         watch_count=int(row["watch_count"]),
@@ -754,6 +768,7 @@ _VIDEO_SELECT_FROM = """
         v.thumb_path,
         v.thumb_version,
         v.preview_path,
+        v.preview_version,
         v.preview_status,
         v.resume_position,
         v.watch_count,
@@ -1377,5 +1392,154 @@ def bulk_update_videos(
             if conn.in_transaction:
                 conn.rollback()
             raise
+    finally:
+        conn.close()
+
+
+def list_videos_for_preview(
+    db_path: Path,
+    library_id: int,
+    *,
+    video_ids: list[int] | tuple[int, ...] | None = None,
+) -> list[PreviewCandidate]:
+    conditions: list[str] = ["library_id = ?", "is_missing = 0"]
+    params: list[object] = [library_id]
+    if video_ids is not None:
+        deduped = _dedupe_ids(video_ids)
+        if not deduped:
+            return []
+        placeholders = ",".join("?" for _ in deduped)
+        conditions.append(f"id IN ({placeholders})")
+        params.extend(deduped)
+
+    where_sql = " AND ".join(conditions)
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT id, library_id, file_path, duration, preview_path, preview_status, is_missing
+            FROM videos
+            WHERE {where_sql}
+            ORDER BY added_at DESC, id DESC
+            """,
+            params,
+        ).fetchall()
+        return [
+            PreviewCandidate(
+                id=int(row["id"]),
+                library_id=int(row["library_id"]),
+                file_path=str(row["file_path"]),
+                duration=float(row["duration"]) if row["duration"] is not None else None,
+                preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
+                preview_status=str(row["preview_status"]),
+                is_missing=bool(row["is_missing"]),
+            )
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def set_video_preview_ready(
+    db_path: Path,
+    *,
+    library_id: int,
+    video_id: int,
+    preview_path: str,
+) -> int:
+    now = _now_iso()
+    version_floor = int(time.time() * 1000)
+    conn = connect(db_path)
+    try:
+        with conn:
+            cursor = conn.execute(
+                """
+                UPDATE videos
+                SET preview_path = ?,
+                    preview_status = 'ready',
+                    preview_version = MAX(preview_version + 1, ?),
+                    updated_at = ?
+                WHERE library_id = ? AND id = ?
+                """,
+                (preview_path, version_floor, now, library_id, video_id),
+            )
+            if cursor.rowcount == 0:
+                raise VideoNotFoundError(
+                    f"Video {video_id} not found in library {library_id}"
+                )
+            row = conn.execute(
+                "SELECT preview_version FROM videos WHERE library_id = ? AND id = ?",
+                (library_id, video_id),
+            ).fetchone()
+            assert row is not None
+            return int(row["preview_version"])
+    finally:
+        conn.close()
+
+
+def set_video_preview_status(
+    db_path: Path,
+    *,
+    library_id: int,
+    video_id: int,
+    preview_status: str,
+    preview_path: object = UNSET,
+) -> None:
+    if preview_status not in VALID_PREVIEW_STATUSES:
+        raise ValueError(f"Invalid preview status: {preview_status!r}")
+    now = _now_iso()
+    conn = connect(db_path)
+    try:
+        with conn:
+            if preview_path is UNSET:
+                conn.execute(
+                    """
+                    UPDATE videos
+                    SET preview_status = ?, updated_at = ?
+                    WHERE library_id = ? AND id = ?
+                    """,
+                    (preview_status, now, library_id, video_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE videos
+                    SET preview_status = ?, preview_path = ?, updated_at = ?
+                    WHERE library_id = ? AND id = ?
+                    """,
+                    (preview_status, preview_path, now, library_id, video_id),
+                )
+    finally:
+        conn.close()
+
+
+def count_library_preview_stats(
+    db_path: Path,
+    library_id: int,
+) -> dict[str, int]:
+    conn = connect(db_path)
+    try:
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(CASE WHEN is_missing = 0 THEN 1 END) AS total,
+                COUNT(CASE WHEN is_missing = 0 AND preview_status = 'ready' AND preview_path IS NOT NULL THEN 1 END) AS ready,
+                COUNT(CASE WHEN is_missing = 0 AND preview_status = 'failed' THEN 1 END) AS failed,
+                COUNT(CASE WHEN is_missing = 0 AND preview_status = 'pending' THEN 1 END) AS pending,
+                COUNT(CASE WHEN is_missing = 1 THEN 1 END) AS missing
+            FROM videos
+            WHERE library_id = ?
+            """,
+            (library_id,),
+        ).fetchone()
+        if row is None:
+            return {"total": 0, "ready": 0, "failed": 0, "pending": 0, "missing": 0}
+        return {
+            "total": int(row["total"] or 0),
+            "ready": int(row["ready"] or 0),
+            "failed": int(row["failed"] or 0),
+            "pending": int(row["pending"] or 0),
+            "missing": int(row["missing"] or 0),
+        }
     finally:
         conn.close()

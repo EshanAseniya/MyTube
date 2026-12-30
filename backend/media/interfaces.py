@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import threading
 from typing import Protocol
 
 
@@ -40,6 +41,15 @@ class ThumbnailCandidatesResult:
     error_message: str | None = None
 
 
+@dataclass(frozen=True)
+class PreviewResult:
+    ok: bool
+    output_path: Path | None = None
+    duration: float | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+
 class MediaProcessor(Protocol):
     def probe(self, file_path: Path) -> ProbeResult:
         """Extract media metadata from a video file without modifying it."""
@@ -64,4 +74,15 @@ class MediaProcessor(Protocol):
         count: int = 5,
     ) -> ThumbnailCandidatesResult:
         """Extract evenly-spaced candidate frames into output_dir."""
+        ...
+
+    def generate_preview(
+        self,
+        file_path: Path,
+        output_path: Path,
+        *,
+        duration: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> PreviewResult:
+        """Generate a muted stitched WebM hover preview into output_path."""
         ...

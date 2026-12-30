@@ -71,6 +71,38 @@ export interface ScanStatus {
   finished_at: string | null;
 }
 
+export type PreviewQueueState =
+  | "idle"
+  | "running"
+  | "paused"
+  | "cancelled"
+  | "completed"
+  | "binary_missing";
+
+export interface PreviewStartPayload {
+  video_ids?: number[];
+  force?: boolean;
+}
+
+export interface PreviewQueueStatus {
+  library_id: number;
+  state: PreviewQueueState;
+  queued: number;
+  active: number;
+  completed: number;
+  skipped: number;
+  failed: number;
+  total_videos: number;
+  ready_videos: number;
+  current_video_id: number | null;
+  current_file: string | null;
+  binary_missing: boolean;
+  error: string | null;
+  warnings: string[];
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 export type TaxonomyKind = "tags" | "people" | "channels" | "categories";
 
 export interface TaxonomyRef {

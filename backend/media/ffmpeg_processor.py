@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 from backend.config import resolve_binary
 from backend.media.interfaces import (
+    PreviewResult,
     ProbeResult,
     ThumbnailCandidate,
     ThumbnailCandidatesResult,
@@ -15,8 +18,17 @@ from backend.media.interfaces import (
 
 PROBE_TIMEOUT_SECONDS = 30
 THUMB_TIMEOUT_SECONDS = 45
+PREVIEW_TIMEOUT_SECONDS = 90
 THUMB_WIDTH = 480
+PREVIEW_WIDTH = 320
+PREVIEW_FPS = 12
+PREVIEW_SEGMENT_COUNT = 5
+PREVIEW_SEGMENT_DURATION = 1.0
+PREVIEW_SHORT_THRESHOLD = 6.0
+PREVIEW_MAX_SINGLE_DURATION = 5.0
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_BELOW_NORMAL_PRIORITY_CLASS = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+_PREVIEW_SUBPROCESS_FLAGS = _SUBPROCESS_FLAGS | _BELOW_NORMAL_PRIORITY_CLASS
 
 
 def _safe_float(value: object) -> float | None:
@@ -45,6 +57,117 @@ def _thumbnail_seek_seconds(duration: float | None) -> float:
     if duration is None or duration <= 3.0:
         return 0.0
     return round(min(duration * 0.1, 30.0), 2)
+
+
+def _build_preview_segment_timestamps(
+    duration: float | None,
+    *,
+    segment_count: int = PREVIEW_SEGMENT_COUNT,
+    segment_duration: float = PREVIEW_SEGMENT_DURATION,
+) -> list[float]:
+    if duration is None or duration <= PREVIEW_SHORT_THRESHOLD:
+        return []
+    usable = max(0.0, duration - segment_duration)
+    if usable <= 0.1:
+        return []
+    return [
+        round(usable * (i + 0.5) / segment_count, 2)
+        for i in range(segment_count)
+    ]
+
+
+def _build_stitched_preview_cmd(
+    ffmpeg_path: str,
+    file_path: Path,
+    temp_path: Path,
+    timestamps: list[float],
+    *,
+    segment_duration: float = PREVIEW_SEGMENT_DURATION,
+) -> list[str]:
+    cmd = [ffmpeg_path, "-nostdin", "-y", "-hide_banner", "-loglevel", "error"]
+    for ts in timestamps:
+        if ts > 0.0:
+            cmd.extend(["-ss", str(ts)])
+        cmd.extend(["-t", str(segment_duration), "-i", str(file_path)])
+
+    filter_parts = [
+        (
+            f"[{idx}:v]scale={PREVIEW_WIDTH}:-2,fps={PREVIEW_FPS},"
+            f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+        )
+        for idx in range(len(timestamps))
+    ]
+    concat_inputs = "".join(f"[v{idx}]" for idx in range(len(timestamps)))
+    filter_parts.append(f"{concat_inputs}concat=n={len(timestamps)}:v=1:a=0[outv]")
+
+    cmd.extend(
+        [
+            "-filter_complex",
+            ";".join(filter_parts),
+            "-map",
+            "[outv]",
+            "-an",
+            "-c:v",
+            "libvpx-vp9",
+            "-deadline",
+            "realtime",
+            "-cpu-used",
+            "8",
+            "-row-mt",
+            "1",
+            "-crf",
+            "40",
+            "-b:v",
+            "0",
+            "-threads",
+            "2",
+            "-f",
+            "webm",
+            str(temp_path),
+        ]
+    )
+    return cmd
+
+
+def _build_single_preview_cmd(
+    ffmpeg_path: str,
+    file_path: Path,
+    temp_path: Path,
+    *,
+    max_duration: float = PREVIEW_MAX_SINGLE_DURATION,
+) -> list[str]:
+    return [
+        ffmpeg_path,
+        "-nostdin",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-t",
+        str(max_duration),
+        "-i",
+        str(file_path),
+        "-vf",
+        f"scale={PREVIEW_WIDTH}:-2,fps={PREVIEW_FPS},setsar=1,format=yuv420p",
+        "-an",
+        "-c:v",
+        "libvpx-vp9",
+        "-deadline",
+        "realtime",
+        "-cpu-used",
+        "8",
+        "-row-mt",
+        "1",
+        "-crf",
+        "40",
+        "-b:v",
+        "0",
+        "-threads",
+        "2",
+        "-f",
+        "webm",
+        str(temp_path),
+    ]
 
 
 class FFmpegMediaProcessor:
@@ -351,3 +474,161 @@ class FFmpegMediaProcessor:
             )
 
         return ThumbnailCandidatesResult(ok=True, candidates=tuple(candidates))
+
+    def _run_preview_command(
+        self,
+        cmd: list[str],
+        temp_path: Path,
+        *,
+        timeout: float,
+        cancel_event: threading.Event | None,
+    ) -> tuple[bool, str | None, str | None]:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                creationflags=_PREVIEW_SUBPROCESS_FLAGS,
+            )
+        except OSError as exc:
+            temp_path.unlink(missing_ok=True)
+            return False, "preview_os_error", str(exc)
+
+        deadline = time.monotonic() + timeout
+        stderr_out = ""
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.communicate(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.communicate()
+                    temp_path.unlink(missing_ok=True)
+                    return False, "cancelled", "Preview generation cancelled"
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    proc.terminate()
+                    try:
+                        proc.communicate(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.communicate()
+                    temp_path.unlink(missing_ok=True)
+                    return (
+                        False,
+                        "preview_timeout",
+                        f"ffmpeg timed out after {int(timeout)}s",
+                    )
+
+                try:
+                    _, stderr_data = proc.communicate(timeout=min(0.15, remaining))
+                    stderr_out = stderr_data or ""
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except OSError as exc:
+            temp_path.unlink(missing_ok=True)
+            return False, "preview_os_error", str(exc)
+
+        if proc.returncode != 0 or not temp_path.is_file() or temp_path.stat().st_size == 0:
+            temp_path.unlink(missing_ok=True)
+            detail = stderr_out.strip().splitlines()
+            msg = detail[0] if detail else f"ffmpeg exited with code {proc.returncode}"
+            return False, "preview_failed", msg
+
+        return True, None, None
+
+    def generate_preview(
+        self,
+        file_path: Path,
+        output_path: Path,
+        *,
+        duration: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> PreviewResult:
+        ffmpeg_path = self._get_ffmpeg()
+        if not ffmpeg_path:
+            return PreviewResult(
+                ok=False,
+                error_code="binary_missing",
+                error_message="ffmpeg binary not found in ./bin/ffmpeg.exe",
+            )
+        if not file_path.is_file():
+            return PreviewResult(
+                ok=False,
+                error_code="file_missing",
+                error_message=f"File not found: {file_path}",
+            )
+        if cancel_event is not None and cancel_event.is_set():
+            return PreviewResult(
+                ok=False,
+                error_code="cancelled",
+                error_message="Preview generation cancelled",
+            )
+
+        resolved_duration = duration
+        if resolved_duration is None:
+            probed = self.probe(file_path)
+            if probed.ok:
+                resolved_duration = probed.duration
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
+        timestamps = _build_preview_segment_timestamps(resolved_duration)
+
+        expected_duration: float | None
+        if timestamps:
+            cmd = _build_stitched_preview_cmd(
+                ffmpeg_path, file_path, temp_path, timestamps
+            )
+            ok, err_code, err_msg = self._run_preview_command(
+                cmd,
+                temp_path,
+                timeout=PREVIEW_TIMEOUT_SECONDS,
+                cancel_event=cancel_event,
+            )
+            expected_duration = round(len(timestamps) * PREVIEW_SEGMENT_DURATION, 2)
+            if not ok and err_code not in {"cancelled", "preview_timeout"}:
+                fallback_cmd = _build_single_preview_cmd(
+                    ffmpeg_path, file_path, temp_path
+                )
+                ok, err_code, err_msg = self._run_preview_command(
+                    fallback_cmd,
+                    temp_path,
+                    timeout=PREVIEW_TIMEOUT_SECONDS,
+                    cancel_event=cancel_event,
+                )
+                expected_duration = PREVIEW_MAX_SINGLE_DURATION
+        else:
+            single_cmd = _build_single_preview_cmd(
+                ffmpeg_path, file_path, temp_path
+            )
+            ok, err_code, err_msg = self._run_preview_command(
+                single_cmd,
+                temp_path,
+                timeout=PREVIEW_TIMEOUT_SECONDS,
+                cancel_event=cancel_event,
+            )
+            expected_duration = (
+                min(resolved_duration, PREVIEW_MAX_SINGLE_DURATION)
+                if resolved_duration is not None and resolved_duration > 0
+                else None
+            )
+
+        if not ok:
+            return PreviewResult(
+                ok=False,
+                error_code=err_code,
+                error_message=err_msg,
+            )
+
+        os.replace(temp_path, output_path)
+        return PreviewResult(
+            ok=True,
+            output_path=output_path,
+            duration=expected_duration,
+        )

@@ -214,3 +214,85 @@ def test_live_five_frame_candidates_and_thumbnail_override(tmp_path: Path) -> No
     # Original video file remains strictly untouched
     assert hashlib.sha256(clip_path.read_bytes()).hexdigest() == digest_before
     assert clip_path.stat().st_mtime_ns == mtime_before
+
+
+def test_live_webm_preview_generation_stitched_and_short(tmp_path: Path) -> None:
+    ffmpeg_info = resolve_binary("ffmpeg")
+    ffprobe_info = resolve_binary("ffprobe")
+    if not (ffmpeg_info.available and ffprobe_info.available):
+        pytest.skip("Portable ffmpeg.exe/ffprobe.exe not present in ./bin/")
+
+    assert ffmpeg_info.path is not None
+    media_dir = tmp_path / "user_videos"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    long_clip = media_dir / "long_8s.mp4"
+    short_clip = media_dir / "tiny_1s.mp4"
+
+    for clip, dur in ((long_clip, "8.0"), (short_clip, "1.0")):
+        gen = subprocess.run(
+            [
+                ffmpeg_info.path,
+                "-nostdin",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc=duration={dur}:size=320x240:rate=24",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency=440:duration={dur}",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(clip),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert gen.returncode == 0, f"Synthetic clip generation failed: {gen.stderr}"
+
+    long_digest = hashlib.sha256(long_clip.read_bytes()).hexdigest()
+    long_mtime = long_clip.stat().st_mtime_ns
+    short_digest = hashlib.sha256(short_clip.read_bytes()).hexdigest()
+    short_mtime = short_clip.stat().st_mtime_ns
+
+    processor = FFmpegMediaProcessor()
+
+    long_out = tmp_path / ".cache" / "1" / "previews" / "long.webm"
+    long_res = processor.generate_preview(long_clip, long_out, duration=8.0)
+    assert long_res.ok is True, long_res.error_message
+    assert long_out.is_file()
+    long_bytes = long_out.read_bytes()
+    assert len(long_bytes) > 1000
+    assert long_bytes.startswith(b"\x1a\x45\xdf\xa3")
+
+    long_probe = processor.probe(long_out)
+    assert long_probe.ok is True
+    assert long_probe.audio_codec is None
+    assert long_probe.width == 320
+    assert long_probe.duration is not None and 4.0 <= long_probe.duration <= 6.0
+
+    short_out = tmp_path / ".cache" / "1" / "previews" / "short.webm"
+    short_res = processor.generate_preview(short_clip, short_out, duration=1.0)
+    assert short_res.ok is True, short_res.error_message
+    assert short_out.is_file()
+    short_bytes = short_out.read_bytes()
+    assert len(short_bytes) > 500
+    assert short_bytes.startswith(b"\x1a\x45\xdf\xa3")
+
+    short_probe = processor.probe(short_out)
+    assert short_probe.ok is True
+    assert short_probe.audio_codec is None
+
+    # Strictly read-only: source files untouched
+    assert hashlib.sha256(long_clip.read_bytes()).hexdigest() == long_digest
+    assert long_clip.stat().st_mtime_ns == long_mtime
+    assert hashlib.sha256(short_clip.read_bytes()).hexdigest() == short_digest
+    assert short_clip.stat().st_mtime_ns == short_mtime

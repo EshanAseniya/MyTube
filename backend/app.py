@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -10,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.api.routes_libraries import build_libraries_router
+from backend.api.routes_previews import build_previews_router
 from backend.api.routes_scan import build_scan_router
 from backend.api.routes_taxonomy import build_taxonomy_router
 from backend.api.routes_videos import build_videos_router
@@ -23,6 +26,7 @@ from backend.config import (
 from backend.db.schema import init_db
 from backend.media.ffmpeg_processor import FFmpegMediaProcessor
 from backend.media.interfaces import MediaProcessor
+from backend.media.preview_queue import PreviewQueueManager
 from backend.media.scanner import ScanManager
 
 
@@ -64,9 +68,23 @@ def create_app(
         cache_dir=resolved_cache,
         processor=processor,
     )
+    preview_queue = PreviewQueueManager(
+        db_path=resolved_db,
+        cache_dir=resolved_cache,
+        processor=processor,
+        max_workers=1,
+    )
 
-    app = FastAPI(title=APP_NAME)
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            preview_queue.shutdown()
+
+    app = FastAPI(title=APP_NAME, lifespan=lifespan)
     app.state.scan_manager = scan_manager
+    app.state.preview_queue = preview_queue
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -92,6 +110,7 @@ def create_app(
 
     app.include_router(build_libraries_router(resolved_db))
     app.include_router(build_scan_router(resolved_db, scan_manager))
+    app.include_router(build_previews_router(resolved_db, preview_queue))
     app.include_router(build_taxonomy_router(resolved_db))
     app.include_router(build_videos_router(resolved_db, resolved_cache, processor))
 
