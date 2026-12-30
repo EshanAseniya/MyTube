@@ -13,6 +13,8 @@ interface FilterBarProps {
   taxonomy: LibraryTaxonomy;
   hasActiveFilters: boolean;
   onChange: (patch: Partial<VideoFilterState>) => void;
+  onToggleChannel: (channelId: number) => void;
+  onToggleCategory: (categoryId: number) => void;
   onToggleTag: (tagId: number) => void;
   onTogglePerson: (personId: number) => void;
   onShuffle: () => void;
@@ -40,6 +42,8 @@ export function FilterBar({
   taxonomy,
   hasActiveFilters,
   onChange,
+  onToggleChannel,
+  onToggleCategory,
   onToggleTag,
   onTogglePerson,
   onShuffle,
@@ -60,7 +64,17 @@ export function FilterBar({
     onChange({ matchMode: mode });
   }
 
-  const hasChips = taxonomy.tags.length > 0 || taxonomy.people.length > 0;
+  const hasMultiFacets =
+    taxonomy.people.length > 0 ||
+    taxonomy.categories.length > 0 ||
+    taxonomy.tags.length > 0;
+  const hasChips = taxonomy.channels.length > 0 || hasMultiFacets;
+  const categorySelectValue =
+    filters.categoryIds.length === 0
+      ? ""
+      : filters.categoryIds.length === 1
+        ? String(filters.categoryIds[0])
+        : "__multi__";
 
   return (
     <div className="filter-bar">
@@ -106,15 +120,22 @@ export function FilterBar({
 
         <select
           className="filter-bar__select"
-          value={filters.categoryId ?? ""}
+          value={categorySelectValue}
           onChange={(event) =>
             onChange({
-              categoryId: event.target.value ? Number(event.target.value) : null,
+              categoryIds: event.target.value
+                ? [Number(event.target.value)]
+                : [],
             })
           }
           aria-label="Filter by category"
         >
           <option value="">All Categories</option>
+          {filters.categoryIds.length > 1 && (
+            <option value="__multi__" disabled>
+              {filters.categoryIds.length} Categories Selected
+            </option>
+          )}
           {taxonomy.categories.map((cat) => (
             <option key={cat.id} value={cat.id}>
               {cat.name} ({cat.video_count})
@@ -175,43 +196,49 @@ export function FilterBar({
 
       {hasChips && (
         <div className="filter-bar__facets">
-          <div className="filter-bar__match-toggle" role="group" aria-label="Tag and people match mode">
-            <span className="filter-bar__facet-label">Match:</span>
-            <button
-              type="button"
-              className={`filter-bar__mode-btn${filters.matchMode === "and" ? " filter-bar__mode-btn--active" : ""}`}
-              onClick={() => handleMatchMode("and")}
-              aria-pressed={filters.matchMode === "and"}
-              title="Match ALL selected tags and people"
+          {hasMultiFacets && (
+            <div
+              className="filter-bar__match-toggle"
+              role="group"
+              aria-label="Category, tag, and people match mode"
             >
-              AND
-            </button>
-            <button
-              type="button"
-              className={`filter-bar__mode-btn${filters.matchMode === "or" ? " filter-bar__mode-btn--active" : ""}`}
-              onClick={() => handleMatchMode("or")}
-              aria-pressed={filters.matchMode === "or"}
-              title="Match ANY selected tag or person"
-            >
-              OR
-            </button>
-          </div>
+              <span className="filter-bar__facet-label">Match:</span>
+              <button
+                type="button"
+                className={`filter-bar__mode-btn${filters.matchMode === "and" ? " filter-bar__mode-btn--active" : ""}`}
+                onClick={() => handleMatchMode("and")}
+                aria-pressed={filters.matchMode === "and"}
+                title="Match ALL selected categories, tags, and people"
+              >
+                AND
+              </button>
+              <button
+                type="button"
+                className={`filter-bar__mode-btn${filters.matchMode === "or" ? " filter-bar__mode-btn--active" : ""}`}
+                onClick={() => handleMatchMode("or")}
+                aria-pressed={filters.matchMode === "or"}
+                title="Match ANY selected category, tag, or person"
+              >
+                OR
+              </button>
+            </div>
+          )}
 
-          {taxonomy.tags.length > 0 && (
+          {taxonomy.channels.length > 0 && (
             <div className="filter-bar__chip-group">
-              <span className="filter-bar__facet-label">Tags:</span>
-              {taxonomy.tags.map((tag) => {
-                const active = filters.tagIds.includes(tag.id);
+              <span className="filter-bar__facet-label">Channels:</span>
+              {taxonomy.channels.map((ch) => {
+                const active = filters.channelId === ch.id;
                 return (
                   <button
-                    key={tag.id}
+                    key={ch.id}
                     type="button"
-                    className={`filter-chip filter-chip--tag${active ? " filter-chip--active" : ""}`}
-                    onClick={() => onToggleTag(tag.id)}
+                    className={`filter-chip filter-chip--channel${active ? " filter-chip--active" : ""}`}
+                    onClick={() => onToggleChannel(ch.id)}
                     aria-pressed={active}
                   >
-                    {tag.name}
-                    <span className="filter-chip__count">{tag.video_count}</span>
+                    {ch.name}
+                    <span className="filter-chip__count">{ch.video_count}</span>
                   </button>
                 );
               })}
@@ -233,6 +260,48 @@ export function FilterBar({
                   >
                     {person.name}
                     <span className="filter-chip__count">{person.video_count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {taxonomy.categories.length > 0 && (
+            <div className="filter-bar__chip-group">
+              <span className="filter-bar__facet-label">Categories:</span>
+              {taxonomy.categories.map((cat) => {
+                const active = filters.categoryIds.includes(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`filter-chip filter-chip--category${active ? " filter-chip--active" : ""}`}
+                    onClick={() => onToggleCategory(cat.id)}
+                    aria-pressed={active}
+                  >
+                    {cat.name}
+                    <span className="filter-chip__count">{cat.video_count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {taxonomy.tags.length > 0 && (
+            <div className="filter-bar__chip-group">
+              <span className="filter-bar__facet-label">Tags:</span>
+              {taxonomy.tags.map((tag) => {
+                const active = filters.tagIds.includes(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    className={`filter-chip filter-chip--tag${active ? " filter-chip--active" : ""}`}
+                    onClick={() => onToggleTag(tag.id)}
+                    aria-pressed={active}
+                  >
+                    {tag.name}
+                    <span className="filter-chip__count">{tag.video_count}</span>
                   </button>
                 );
               })}

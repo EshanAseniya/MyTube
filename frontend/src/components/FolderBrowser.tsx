@@ -561,7 +561,7 @@ export function FolderBrowser({
                     activeTagIds={[]}
                     activePersonIds={[]}
                     activeChannelId={null}
-                    activeCategoryId={null}
+                    activeCategoryIds={[]}
                     defaultClickAction={defaultClickAction}
                     playingVideoId={playingVideoId}
                     sortOrderControls={buildVideoOrderControls(video, index)}
@@ -582,10 +582,11 @@ export function FolderBrowser({
                         handleFilterByTerm(video.channel_name);
                       }
                     }}
-                    onFilterCategory={() => {
-                      if (video.category_name) {
-                        handleFilterByTerm(video.category_name);
-                      }
+                    onFilterCategory={(categoryId) => {
+                      const cat = video.categories.find(
+                        (c) => c.id === categoryId
+                      );
+                      if (cat) handleFilterByTerm(cat.name);
                     }}
                   />
                 ))}

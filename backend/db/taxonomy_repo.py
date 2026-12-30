@@ -15,7 +15,7 @@ _TAXONOMY_SPECS: dict[TaxonomyKind, tuple[str, str | None, str]] = {
     "tags": ("tags", "video_tags", "tag_id"),
     "people": ("people", "video_people", "person_id"),
     "channels": ("channels", None, "channel_id"),
-    "categories": ("categories", None, "category_id"),
+    "categories": ("categories", "video_categories", "category_id"),
 }
 
 

@@ -207,7 +207,7 @@ def test_strict_two_library_taxonomy_isolation_and_fts_sync(tmp_path: Path) -> N
         f"/api/libraries/{lib_a}/videos/{vid_a}", json={"channel_id": ch_b["id"]}
     ).status_code == 400
     assert client.patch(
-        f"/api/libraries/{lib_a}/videos/{vid_a}", json={"category_id": cat_b["id"]}
+        f"/api/libraries/{lib_a}/videos/{vid_a}", json={"category_ids": [cat_b["id"]]}
     ).status_code == 400
 
     # Valid assignment inside library A succeeds
@@ -215,7 +215,7 @@ def test_strict_two_library_taxonomy_isolation_and_fts_sync(tmp_path: Path) -> N
         f"/api/libraries/{lib_a}/videos/{vid_a}",
         json={
             "channel_id": ch_a["id"],
-            "category_id": cat_a["id"],
+            "category_ids": [cat_a["id"]],
             "tag_ids": [tag_a["id"]],
             "person_ids": [person_a["id"]],
         },
@@ -223,7 +223,7 @@ def test_strict_two_library_taxonomy_isolation_and_fts_sync(tmp_path: Path) -> N
     assert patched.status_code == 200
     body = patched.json()
     assert body["channel_name"] == "StudioX"
-    assert body["category_name"] == "Sci-Fi"
+    assert [c["name"] for c in body["categories"]] == ["Sci-Fi"]
     assert [t["name"] for t in body["tags"]] == ["Action"]
     assert [p["name"] for p in body["people"]] == ["Alex"]
 
@@ -308,7 +308,7 @@ def test_and_or_filters_fts_and_all_six_sort_modes(tmp_path: Path) -> None:
     # v3: t2, p1, unwatched
     client.patch(
         f"/api/libraries/{lib_id}/videos/{v1}",
-        json={"tag_ids": [t1, t2], "person_ids": [p1], "channel_id": ch1, "category_id": cat1, "watch_status": "watched"},
+        json={"tag_ids": [t1, t2], "person_ids": [p1], "channel_id": ch1, "category_ids": [cat1], "watch_status": "watched"},
     )
     client.patch(
         f"/api/libraries/{lib_id}/videos/{v2}",
@@ -369,7 +369,7 @@ def test_and_or_filters_fts_and_all_six_sort_modes(tmp_path: Path) -> None:
         v["id"]
         for v in client.get(
             f"/api/libraries/{lib_id}/videos",
-            params={"channel_id": ch1, "category_id": cat1, "watch_status": "watched"},
+            params={"channel_id": ch1, "category_ids": [cat1], "watch_status": "watched"},
         ).json()
     ] == [v1]
     assert [

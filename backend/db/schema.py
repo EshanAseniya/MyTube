@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -124,6 +124,17 @@ CREATE TABLE IF NOT EXISTS video_people (
         REFERENCES people(id, library_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS video_categories (
+    library_id INTEGER NOT NULL,
+    video_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    PRIMARY KEY (library_id, video_id, category_id),
+    FOREIGN KEY (video_id, library_id)
+        REFERENCES videos(id, library_id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id, library_id)
+        REFERENCES categories(id, library_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS view_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     library_id INTEGER NOT NULL,
@@ -232,6 +243,8 @@ CREATE INDEX IF NOT EXISTS idx_video_tags_library_tag
     ON video_tags(library_id, tag_id);
 CREATE INDEX IF NOT EXISTS idx_video_people_library_person
     ON video_people(library_id, person_id);
+CREATE INDEX IF NOT EXISTS idx_video_categories_library_category
+    ON video_categories(library_id, category_id);
 CREATE INDEX IF NOT EXISTS idx_view_history_library_started
     ON view_history(library_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_folder_metadata_library_root
@@ -329,6 +342,48 @@ def init_connection(conn: sqlite3.Connection) -> None:
                 ON folder_metadata(library_id, root_folder_id);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS video_categories (
+                library_id INTEGER NOT NULL,
+                video_id INTEGER NOT NULL,
+                category_id INTEGER NOT NULL,
+                PRIMARY KEY (library_id, video_id, category_id),
+                FOREIGN KEY (video_id, library_id)
+                    REFERENCES videos(id, library_id) ON DELETE CASCADE,
+                FOREIGN KEY (category_id, library_id)
+                    REFERENCES categories(id, library_id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_video_categories_library_category
+                ON video_categories(library_id, category_id);
+            """
+        )
+        has_categories_table = (
+            conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'categories';"
+            ).fetchone()
+            is not None
+        )
+        if "category_id" in cols and has_categories_table:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO video_categories (library_id, video_id, category_id)
+                SELECT library_id, id, category_id
+                FROM videos
+                WHERE category_id IS NOT NULL;
+                """
+            )
+            conn.execute(
+                """
+                UPDATE videos
+                SET category_id = NULL
+                WHERE category_id IS NOT NULL;
+                """
+            )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
 

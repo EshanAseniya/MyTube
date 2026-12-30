@@ -55,8 +55,7 @@ class VideoOut(BaseModel):
     audio_codec: str | None
     channel_id: int | None
     channel_name: str | None
-    category_id: int | None
-    category_name: str | None
+    categories: list[TaxonomyRefOut]
     tags: list[TaxonomyRefOut]
     people: list[TaxonomyRefOut]
     thumb_url: str | None
@@ -75,7 +74,7 @@ class VideoOut(BaseModel):
 class VideoUpdateIn(BaseModel):
     title: str | None = None
     channel_id: int | None = None
-    category_id: int | None = None
+    category_ids: list[int] | None = None
     tag_ids: list[int] | None = None
     person_ids: list[int] | None = None
     watch_status: WatchStatus | None = None
@@ -107,8 +106,8 @@ class BulkUpdateVideosIn(BaseModel):
     video_ids: list[int] = Field(..., min_length=1)
     tags: BulkTaxonomyOpIn | None = None
     people: BulkTaxonomyOpIn | None = None
+    categories: BulkTaxonomyOpIn | None = None
     channel_id: int | None = None
-    category_id: int | None = None
     watch_status: WatchStatus | None = None
 
 
@@ -186,8 +185,7 @@ def _to_video_out(record: VideoRecord) -> VideoOut:
         audio_codec=record.audio_codec,
         channel_id=record.channel_id,
         channel_name=record.channel_name,
-        category_id=record.category_id,
-        category_name=record.category_name,
+        categories=[TaxonomyRefOut(id=c.id, name=c.name) for c in record.categories],
         tags=[TaxonomyRefOut(id=t.id, name=t.name) for t in record.tags],
         people=[TaxonomyRefOut(id=p.id, name=p.name) for p in record.people],
         thumb_url=thumb_url,
@@ -227,9 +225,9 @@ def build_videos_router(
         q: str | None = None,
         tag_ids: list[int] = Query(default=[]),
         person_ids: list[int] = Query(default=[]),
+        category_ids: list[int] = Query(default=[]),
         match_mode: MatchMode = "and",
         channel_id: int | None = None,
-        category_id: int | None = None,
         watch_status: WatchStatusFilter = "all",
         sort: SortMode = "recently_added",
         random_seed: int | None = None,
@@ -239,9 +237,9 @@ def build_videos_router(
             search=q,
             tag_ids=tuple(tag_ids),
             person_ids=tuple(person_ids),
+            category_ids=tuple(category_ids),
             match_mode=match_mode,
             channel_id=channel_id,
-            category_id=category_id,
             watch_status=watch_status,
             sort=sort,
             random_seed=random_seed,
@@ -265,6 +263,11 @@ def build_videos_router(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="people cannot be null; use mode='replace' with ids=[] to clear",
             )
+        if "categories" in fields and payload.categories is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="categories cannot be null; use mode='replace' with ids=[] to clear",
+            )
         if "watch_status" in fields and payload.watch_status is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -281,6 +284,13 @@ def build_videos_router(
             if payload.people is not None
             else None
         )
+        categories_op = (
+            BulkTaxonomyOp(
+                mode=payload.categories.mode, ids=tuple(payload.categories.ids)
+            )
+            if payload.categories is not None
+            else None
+        )
         try:
             updated = bulk_update_videos(
                 db_path,
@@ -288,8 +298,8 @@ def build_videos_router(
                 payload.video_ids,
                 tags=tags_op,
                 people=people_op,
+                categories=categories_op,
                 channel_id=payload.channel_id if "channel_id" in fields else UNSET,
-                category_id=payload.category_id if "category_id" in fields else UNSET,
                 watch_status=payload.watch_status if "watch_status" in fields else UNSET,
             )
         except VideoNotFoundError as exc:
@@ -355,6 +365,21 @@ def build_videos_router(
     ) -> VideoOut:
         _require_library(library_id)
         fields = payload.model_fields_set
+        if "category_ids" in fields and payload.category_ids is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="category_ids cannot be null; pass [] to clear",
+            )
+        if "tag_ids" in fields and payload.tag_ids is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="tag_ids cannot be null; pass [] to clear",
+            )
+        if "person_ids" in fields and payload.person_ids is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="person_ids cannot be null; pass [] to clear",
+            )
         try:
             updated = update_video_metadata(
                 db_path,
@@ -362,7 +387,7 @@ def build_videos_router(
                 video_id,
                 title=payload.title if "title" in fields else UNSET,
                 channel_id=payload.channel_id if "channel_id" in fields else UNSET,
-                category_id=payload.category_id if "category_id" in fields else UNSET,
+                category_ids=payload.category_ids if "category_ids" in fields else UNSET,
                 tag_ids=payload.tag_ids if "tag_ids" in fields else UNSET,
                 person_ids=payload.person_ids if "person_ids" in fields else UNSET,
                 watch_status=payload.watch_status if "watch_status" in fields else UNSET,

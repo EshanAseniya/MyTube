@@ -327,7 +327,7 @@ def test_folder_auto_seeding_rules(tmp_path: Path) -> None:
     by_name = {v.filename: v for v in list_videos(db_path, lib.id)}
     assert by_name["root_level.mp4"].channel_name is None
     assert by_name["moonlight.mp4"].channel_name == "A24"
-    assert by_name["moonlight.mp4"].category_name is None
+    assert by_name["moonlight.mp4"].categories == ()
     assert by_name["earth.mp4"].channel_name == "Docs"
 
     # Manually set channel on moonlight to verify rescan never overwrites it
@@ -360,9 +360,9 @@ def test_folder_auto_seeding_rules(tmp_path: Path) -> None:
     )
     by_name_after = {v.filename: v for v in list_videos(db_path, lib.id)}
     assert by_name_after["moonlight.mp4"].channel_name == "Manual"
-    assert by_name_after["moonlight.mp4"].category_name == "A24"
-    assert by_name_after["earth.mp4"].category_name == "Docs"
-    assert by_name_after["root_level.mp4"].category_name is None
+    assert [c.name for c in by_name_after["moonlight.mp4"].categories] == ["A24"]
+    assert [c.name for c in by_name_after["earth.mp4"].categories] == ["Docs"]
+    assert by_name_after["root_level.mp4"].categories == ()
 
 
 def test_scan_api_and_graceful_missing_binaries(tmp_path: Path) -> None:
@@ -416,7 +416,7 @@ def test_scan_api_and_graceful_missing_binaries(tmp_path: Path) -> None:
 
     videos = client_ok.get(f"/api/libraries/{lib_ok['id']}/videos").json()
     assert len(videos) == 2
-    assert all(v["category_name"] == "Shows" for v in videos)
+    assert all([c["name"] for c in v["categories"]] == ["Shows"] for v in videos)
     assert videos[0]["thumb_url"].startswith(f"/cache/{lib_ok['id']}/thumbs/")
     thumb_resp = client_ok.get(videos[0]["thumb_url"])
     assert thumb_resp.status_code == 200

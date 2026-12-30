@@ -210,7 +210,7 @@ def test_bulk_single_fields_and_fts5_sync(tmp_path: Path) -> None:
         json={
             "video_ids": [v0, v1, v2],
             "channel_id": t["ch_studio"],
-            "category_id": t["cat_feature"],
+            "categories": {"mode": "add", "ids": [t["cat_feature"]]},
             "watch_status": "watched",
             "tags": {"mode": "add", "ids": [t["t_scifi"]]},
             "people": {"mode": "add", "ids": [t["p_alice"]]},
@@ -219,7 +219,7 @@ def test_bulk_single_fields_and_fts5_sync(tmp_path: Path) -> None:
     assert res.status_code == 200
     for item in res.json()["videos"]:
         assert item["channel_id"] == t["ch_studio"]
-        assert item["category_id"] == t["cat_feature"]
+        assert [c["id"] for c in item["categories"]] == [t["cat_feature"]]
         assert item["watch_status"] == "watched"
 
     # FTS5 search reflects newly added channel, category, tag, and person.
@@ -233,7 +233,7 @@ def test_bulk_single_fields_and_fts5_sync(tmp_path: Path) -> None:
         json={
             "video_ids": [v0, v1],
             "channel_id": None,
-            "category_id": None,
+            "categories": {"mode": "replace", "ids": []},
             "watch_status": "in_progress",
             "tags": {"mode": "remove", "ids": [t["t_scifi"]]},
             "people": {"mode": "replace", "ids": [t["p_bob"]]},
@@ -242,7 +242,7 @@ def test_bulk_single_fields_and_fts5_sync(tmp_path: Path) -> None:
     assert res.status_code == 200
     for item in res.json()["videos"]:
         assert item["channel_id"] is None
-        assert item["category_id"] is None
+        assert item["categories"] == []
         assert item["watch_status"] == "in_progress"
 
     assert {
@@ -317,7 +317,7 @@ def test_bulk_empty_and_invalid_payloads(tmp_path: Path) -> None:
     assert res.status_code == 422
 
     # Explicit nulls on non-nullable fields.
-    for field in ("tags", "people", "watch_status"):
+    for field in ("tags", "people", "categories", "watch_status"):
         res = client.post(
             f"/api/libraries/{lib_a}/videos/bulk",
             json={"video_ids": [v0], field: None},
@@ -360,7 +360,7 @@ def test_bulk_strict_two_library_isolation_and_atomicity(tmp_path: Path) -> None
         {"video_ids": [v0, v1], "channel_id": tax_a["ch_indie"], "tags": {"mode": "add", "ids": [tax_b["t_fps"]]}},
         {"video_ids": [v0, v1], "channel_id": tax_a["ch_indie"], "people": {"mode": "replace", "ids": [tax_b["p_dave"]]}},
         {"video_ids": [v0, v1], "channel_id": tax_b["ch_twitch"]},
-        {"video_ids": [v0, v1], "category_id": tax_b["cat_ranked"], "watch_status": "watched"},
+        {"video_ids": [v0, v1], "categories": {"mode": "add", "ids": [tax_b["cat_ranked"]]}, "watch_status": "watched"},
     ]
     for payload in cross_payloads:
         res = client.post(f"/api/libraries/{lib_a}/videos/bulk", json=payload)

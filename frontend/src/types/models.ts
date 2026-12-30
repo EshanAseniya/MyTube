@@ -159,7 +159,7 @@ export interface VideoFilterState {
   personIds: number[];
   matchMode: MatchMode;
   channelId: number | null;
-  categoryId: number | null;
+  categoryIds: number[];
   watchStatus: WatchStatusFilter;
   sort: SortMode;
   randomSeed: number | null;
@@ -168,7 +168,7 @@ export interface VideoFilterState {
 export interface VideoUpdatePayload {
   title?: string;
   channel_id?: number | null;
-  category_id?: number | null;
+  category_ids?: number[];
   tag_ids?: number[];
   person_ids?: number[];
   watch_status?: WatchStatus;
@@ -202,8 +202,8 @@ export interface BulkUpdateVideosPayload {
   video_ids: number[];
   tags?: BulkTaxonomyOpPayload;
   people?: BulkTaxonomyOpPayload;
+  categories?: BulkTaxonomyOpPayload;
   channel_id?: number | null;
-  category_id?: number | null;
   watch_status?: WatchStatus;
 }
 
@@ -239,8 +239,7 @@ export interface VideoItem {
   audio_codec: string | null;
   channel_id: number | null;
   channel_name: string | null;
-  category_id: number | null;
-  category_name: string | null;
+  categories: TaxonomyRef[];
   tags: TaxonomyRef[];
   people: TaxonomyRef[];
   thumb_url: string | null;

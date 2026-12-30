@@ -18,7 +18,7 @@ interface VideoCardProps {
   activeTagIds: number[];
   activePersonIds: number[];
   activeChannelId: number | null;
-  activeCategoryId: number | null;
+  activeCategoryIds: number[];
   defaultClickAction?: DefaultClickAction;
   selectionMode?: boolean;
   isSelected?: boolean;
@@ -85,7 +85,7 @@ export function VideoCard({
   activeTagIds,
   activePersonIds,
   activeChannelId,
-  activeCategoryId,
+  activeCategoryIds,
   defaultClickAction = "from_start",
   selectionMode = false,
   isSelected = false,
@@ -213,9 +213,7 @@ export function VideoCard({
     video.width && video.height ? `${video.width}x${video.height}` : null;
   const hasChannel = Boolean(video.channel_id !== null && video.channel_name);
   const hasPeople = video.people.length > 0;
-  const hasCategory = Boolean(
-    video.category_id !== null && video.category_name
-  );
+  const hasCategory = video.categories.length > 0;
   const hasTags = video.tags.length > 0;
   const hasPills = hasChannel || hasPeople || hasCategory || hasTags;
 
@@ -551,17 +549,18 @@ export function VideoCard({
             )}
             {hasCategory && (
               <div className="video-card__pill-row">
-                <button
-                  type="button"
-                  className={`video-pill video-pill--category${activeCategoryId === video.category_id ? " video-pill--active" : ""}`}
-                  onClick={(event) =>
-                    handlePillClick(event, () =>
-                      onFilterCategory(video.category_id!)
-                    )
-                  }
-                >
-                  {video.category_name}
-                </button>
+                {video.categories.map((cat) => (
+                  <button
+                    key={`c-${cat.id}`}
+                    type="button"
+                    className={`video-pill video-pill--category${activeCategoryIds.includes(cat.id) ? " video-pill--active" : ""}`}
+                    onClick={(event) =>
+                      handlePillClick(event, () => onFilterCategory(cat.id))
+                    }
+                  >
+                    {cat.name}
+                  </button>
+                ))}
               </div>
             )}
             {hasTags && (

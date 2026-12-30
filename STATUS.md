@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -11,13 +11,19 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **83 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **85 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors (`#hex`/`rgb()`/`rgba()`), **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Multi-Category Support (v6 Schema) & FilterBar Chips Note
+- **SQLite v5→v6 migration (`backend/db/schema.py`):** Bumped `SCHEMA_VERSION = 6`, added `video_categories(library_id, video_id, category_id)` join table with composite cross-library FKs and `idx_video_categories_library_category`, idempotently backfilled non-null `videos.category_id` rows into `video_categories`, and cleared legacy `videos.category_id` values so `video_categories` is the single source of truth (guarded when migrating minimal legacy test DBs without `categories`).
+- **Repositories & API (`backend/db/taxonomy_repo.py`, `backend/db/videos_repo.py`, `backend/api/routes_videos.py`):** Switched `categories` taxonomy counts/rename/delete FTS sync to `video_categories`; batched category hydration in `_hydrate_video_taxonomy` (no N+1); updated `sync_video_fts` to join multiple category names into `videos_fts.category_name`; updated scanner/seed helpers to write `video_categories`; replaced `category_id`/`category_name` with `categories: TaxonomyRefOut[]`, `category_ids: list[int]` on `PATCH` and `GET` (with AND/OR semantics matching `tag_ids`/`person_ids`), and atomic `categories: { mode, ids }` (`add`/`remove`/`replace`) on `POST /videos/bulk`.
+- **Frontend multi-category UI & FilterBar chips (`models.ts`, `api/videos.ts`, `FilterBar.tsx`/`.css`, `VideoCard.tsx`, `VideoDetailDrawer.tsx`/`.css`, `BulkActionBar.tsx`/`.css`, `LibraryView.tsx`, `FolderBrowser.tsx`):** Migrated cards, detail drawer, and bulk action bar to `categories[]` (preserving **Channel → People → Category → Tags** pill order). Added clickable **Channels** (single-select toggle) and **Categories** (multi-select toggle) chip rows in `FilterBar`, kept synchronized with existing Channel and Category dropdowns and using `frontend/src/themes/` tokens exclusively.
+- **Tests:** Updated `test_db_schema.py`, `test_layer3_taxonomy_filters.py`, `test_layer4_bulk_edit.py`, and `test_scanner.py`; added `backend/tests/test_multi_categories.py` covering v5→v6 backfill/idempotency, cross-library FKs, multi-category CRUD, FTS5 search/rename/delete sync, AND/OR filtering, and bulk add/remove/replace + rollback (**85 passed**).
 
 ## Virtual Folder Browsing UI Note
 - **Types & API clients (`frontend/src/types/models.ts`, `frontend/src/api/folders.ts`, `frontend/src/api/videos.ts`):** Added `LibraryViewMode`, `view_mode` on `Library` / create / update payloads, `sort_order` on `VideoItem` / `VideoUpdatePayload`, folder browse/metadata/reorder models, `SiblingOrderControls`, `browseLibrary`, `updateFolderMetadata`, `reorderFolders`, and `reorderVideos`. All HTTP calls stay inside `apiRequest` (`frontend/src/api/client.ts`).

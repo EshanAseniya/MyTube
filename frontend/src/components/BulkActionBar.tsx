@@ -59,8 +59,9 @@ export function BulkActionBar({
     useState<SingleFieldChoice>("unchanged");
   const [newChannelName, setNewChannelName] = useState("");
 
-  const [categoryChoice, setCategoryChoice] =
-    useState<SingleFieldChoice>("unchanged");
+  const [categoriesMode, setCategoriesMode] =
+    useState<MultiFieldMode>("unchanged");
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([]);
   const [newCategoryName, setNewCategoryName] = useState("");
 
   const [statusChoice, setStatusChoice] =
@@ -69,6 +70,7 @@ export function BulkActionBar({
   const [creatingKind, setCreatingKind] = useState<TaxonomyKind | null>(null);
   const [createdTagNames, setCreatedTagNames] = useState<Record<number, string>>({});
   const [createdPersonNames, setCreatedPersonNames] = useState<Record<number, string>>({});
+  const [createdCategoryNames, setCreatedCategoryNames] = useState<Record<number, string>>({});
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +84,11 @@ export function BulkActionBar({
     [taxonomy.people]
   );
 
+  const categoryById = useMemo(
+    () => new Map(taxonomy.categories.map((item) => [item.id, item])),
+    [taxonomy.categories]
+  );
+
   const availableTags = useMemo(
     () => taxonomy.tags.filter((t) => !selectedTagIds.includes(t.id)),
     [taxonomy.tags, selectedTagIds]
@@ -89,6 +96,11 @@ export function BulkActionBar({
   const availablePeople = useMemo(
     () => taxonomy.people.filter((p) => !selectedPersonIds.includes(p.id)),
     [taxonomy.people, selectedPersonIds]
+  );
+  const availableCategories = useMemo(
+    () =>
+      taxonomy.categories.filter((c) => !selectedCategoryIds.includes(c.id)),
+    [taxonomy.categories, selectedCategoryIds]
   );
 
   const hasTagsChange =
@@ -99,13 +111,18 @@ export function BulkActionBar({
     peopleMode === "replace" ||
     ((peopleMode === "add" || peopleMode === "remove") &&
       selectedPersonIds.length > 0);
+  const hasCategoriesChange =
+    categoriesMode === "replace" ||
+    ((categoriesMode === "add" || categoriesMode === "remove") &&
+      selectedCategoryIds.length > 0);
   const hasAnyDraft =
     tagsMode !== "unchanged" ||
     selectedTagIds.length > 0 ||
     peopleMode !== "unchanged" ||
     selectedPersonIds.length > 0 ||
+    categoriesMode !== "unchanged" ||
+    selectedCategoryIds.length > 0 ||
     channelChoice !== "unchanged" ||
-    categoryChoice !== "unchanged" ||
     statusChoice !== "unchanged";
   const canApply =
     selectedIds.length > 0 &&
@@ -113,8 +130,8 @@ export function BulkActionBar({
     creatingKind === null &&
     (hasTagsChange ||
       hasPeopleChange ||
+      hasCategoriesChange ||
       channelChoice !== "unchanged" ||
-      categoryChoice !== "unchanged" ||
       statusChoice !== "unchanged");
 
   function resetDraft() {
@@ -124,9 +141,10 @@ export function BulkActionBar({
     setPeopleMode("unchanged");
     setSelectedPersonIds([]);
     setNewPersonName("");
+    setCategoriesMode("unchanged");
+    setSelectedCategoryIds([]);
     setChannelChoice("unchanged");
     setNewChannelName("");
-    setCategoryChoice("unchanged");
     setNewCategoryName("");
     setStatusChoice("unchanged");
     setError(null);
@@ -148,6 +166,15 @@ export function BulkActionBar({
       setPeopleMode("add");
     }
     setSelectedPersonIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }
+
+  function addCategoryId(id: number) {
+    setNotice(null);
+    setError(null);
+    if (categoriesMode === "unchanged") {
+      setCategoriesMode("add");
+    }
+    setSelectedCategoryIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }
 
   async function handleCreateInline(
@@ -178,7 +205,8 @@ export function BulkActionBar({
       } else if (kind === "channels") {
         setChannelChoice(`id:${item.id}`);
       } else {
-        setCategoryChoice(`id:${item.id}`);
+        setCreatedCategoryNames((prev) => ({ ...prev, [item.id]: item.name }));
+        addCategoryId(item.id);
       }
       clearInput();
     } catch (err: unknown) {
@@ -202,15 +230,13 @@ export function BulkActionBar({
     if (hasPeopleChange) {
       payload.people = { mode: peopleMode, ids: selectedPersonIds };
     }
+    if (hasCategoriesChange) {
+      payload.categories = { mode: categoriesMode, ids: selectedCategoryIds };
+    }
     if (channelChoice === "clear") {
       payload.channel_id = null;
     } else if (channelChoice.startsWith("id:")) {
       payload.channel_id = Number(channelChoice.slice(3));
-    }
-    if (categoryChoice === "clear") {
-      payload.category_id = null;
-    } else if (categoryChoice.startsWith("id:")) {
-      payload.category_id = Number(categoryChoice.slice(3));
     }
     if (statusChoice !== "unchanged") {
       payload.watch_status = statusChoice;
@@ -578,54 +604,112 @@ export function BulkActionBar({
             </form>
           </div>
 
-          <div className="bulk-field">
-            <label className="bulk-field__label" htmlFor="bulk-category">
-              Category
-            </label>
-            <select
-              id="bulk-category"
-              className="bulk-field__select"
-              value={categoryChoice}
-              onChange={(event) => {
-                setCategoryChoice(event.target.value as SingleFieldChoice);
-                setNotice(null);
-              }}
-            >
-              <option value="unchanged">— No change —</option>
-              <option value="clear">Clear category</option>
-              {taxonomy.categories.map((cat) => (
-                <option key={cat.id} value={`id:${cat.id}`}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
-            <form
-              className="bulk-inline-create"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleCreateInline("categories", newCategoryName, () =>
-                  setNewCategoryName("")
-                );
-              }}
-            >
-              <input
-                type="text"
-                className="bulk-field__input"
-                placeholder="New category..."
-                value={newCategoryName}
-                onChange={(event) => setNewCategoryName(event.target.value)}
-                aria-label="Create new category"
-              />
-              <button
-                type="submit"
-                className="btn btn--secondary btn--sm"
-                disabled={
-                  !newCategoryName.trim() || creatingKind === "categories"
-                }
+          <div className="bulk-field bulk-field--wide">
+            <div className="bulk-field__top">
+              <span className="bulk-field__label">Categories</span>
+              <div
+                className="bulk-mode"
+                role="group"
+                aria-label="Bulk categories mode"
               >
-                Create
-              </button>
-            </form>
+                {MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`bulk-mode__btn${categoriesMode === opt.value ? " bulk-mode__btn--active" : ""}`}
+                    aria-pressed={categoriesMode === opt.value}
+                    onClick={() => {
+                      setCategoriesMode(opt.value);
+                      setNotice(null);
+                      if (opt.value === "unchanged") {
+                        setSelectedCategoryIds([]);
+                      }
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bulk-field__inputs">
+              <select
+                className="bulk-field__select"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value) {
+                    addCategoryId(Number(event.target.value));
+                  }
+                }}
+                aria-label="Select existing category"
+              >
+                <option value="">+ Pick existing category</option>
+                {availableCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+
+              <form
+                className="bulk-inline-create"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleCreateInline("categories", newCategoryName, () =>
+                    setNewCategoryName("")
+                  );
+                }}
+              >
+                <input
+                  type="text"
+                  className="bulk-field__input"
+                  placeholder="New category..."
+                  value={newCategoryName}
+                  onChange={(event) => setNewCategoryName(event.target.value)}
+                  aria-label="Create new category"
+                />
+                <button
+                  type="submit"
+                  className="btn btn--secondary btn--sm"
+                  disabled={
+                    !newCategoryName.trim() || creatingKind === "categories"
+                  }
+                >
+                  Create
+                </button>
+              </form>
+            </div>
+
+            {(selectedCategoryIds.length > 0 ||
+              categoriesMode === "replace") && (
+              <div className="bulk-field__chips">
+                {selectedCategoryIds.map((id) => (
+                  <span key={id} className="bulk-chip bulk-chip--category">
+                    {categoryById.get(id)?.name ??
+                      createdCategoryNames[id] ??
+                      id}
+                    <button
+                      type="button"
+                      className="bulk-chip__remove"
+                      onClick={() =>
+                        setSelectedCategoryIds((prev) =>
+                          prev.filter((item) => item !== id)
+                        )
+                      }
+                      aria-label={`Remove category ${categoryById.get(id)?.name ?? createdCategoryNames[id] ?? id}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {categoriesMode === "replace" &&
+                  selectedCategoryIds.length === 0 && (
+                    <span className="bulk-field__warning">
+                      Will clear all categories on selected videos
+                    </span>
+                  )}
+              </div>
+            )}
           </div>
 
           <div className="bulk-field">

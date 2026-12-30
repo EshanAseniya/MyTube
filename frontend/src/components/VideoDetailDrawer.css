@@ -177,6 +177,12 @@
   line-height: var(--leading-tight);
 }
 
+.assigned-pill--category {
+  background-color: var(--color-pill-category-bg);
+  border-color: var(--color-pill-category-border);
+  color: var(--color-pill-category-text);
+}
+
 .assigned-pill--tag {
   background-color: var(--color-pill-tag-bg);
   border-color: var(--color-pill-tag-border);

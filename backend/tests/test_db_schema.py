@@ -18,6 +18,7 @@ DOMAIN_TABLES_WITH_LIBRARY_ID = (
     "videos",
     "video_tags",
     "video_people",
+    "video_categories",
     "view_history",
     "videos_fts",
 )
@@ -98,6 +99,11 @@ def test_cross_library_foreign_keys_are_rejected(tmp_path: Path) -> None:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (lib_a.id, r"D:\Films\three.mp4", "three.mp4", "Three", cat_b, now, now),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO video_categories (library_id, video_id, category_id) VALUES (?, ?, ?)",
+                (lib_a.id, vid_a, cat_b),
             )
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(

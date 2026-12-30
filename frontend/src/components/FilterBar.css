@@ -142,6 +142,30 @@
   cursor: pointer;
 }
 
+.filter-chip--channel {
+  background-color: var(--color-pill-channel-bg);
+  border-color: var(--color-pill-channel-border);
+  color: var(--color-pill-channel-text);
+}
+
+.filter-chip--channel.filter-chip--active {
+  background-color: var(--color-pill-channel-active-bg);
+  border-color: var(--color-pill-channel-text);
+  color: var(--color-text);
+}
+
+.filter-chip--category {
+  background-color: var(--color-pill-category-bg);
+  border-color: var(--color-pill-category-border);
+  color: var(--color-pill-category-text);
+}
+
+.filter-chip--category.filter-chip--active {
+  background-color: var(--color-pill-category-active-bg);
+  border-color: var(--color-pill-category-text);
+  color: var(--color-text);
+}
+
 .filter-chip--tag {
   background-color: var(--color-pill-tag-bg);
   border-color: var(--color-pill-tag-border);

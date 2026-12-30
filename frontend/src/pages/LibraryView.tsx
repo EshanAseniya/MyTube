@@ -66,7 +66,7 @@ const DEFAULT_FILTERS: VideoFilterState = {
   personIds: [],
   matchMode: "and",
   channelId: null,
-  categoryId: null,
+  categoryIds: [],
   watchStatus: "all",
   sort: "recently_added",
   randomSeed: null,
@@ -176,7 +176,7 @@ export function LibraryView({
           filters.tagIds.length > 0 ||
           filters.personIds.length > 0 ||
           filters.channelId !== null ||
-          filters.categoryId !== null ||
+          filters.categoryIds.length > 0 ||
           filters.watchStatus !== "all"
       ),
     [filters]
@@ -420,6 +420,22 @@ export function LibraryView({
 
   function handleFilterChange(patch: Partial<VideoFilterState>) {
     setFilters((prev) => ({ ...prev, ...patch }));
+  }
+
+  function handleToggleChannel(channelId: number) {
+    setFilters((prev) => ({
+      ...prev,
+      channelId: prev.channelId === channelId ? null : channelId,
+    }));
+  }
+
+  function handleToggleCategory(categoryId: number) {
+    setFilters((prev) => ({
+      ...prev,
+      categoryIds: prev.categoryIds.includes(categoryId)
+        ? prev.categoryIds.filter((id) => id !== categoryId)
+        : [...prev.categoryIds, categoryId],
+    }));
   }
 
   function handleToggleTag(tagId: number) {
@@ -912,6 +928,8 @@ export function LibraryView({
         taxonomy={taxonomy}
         hasActiveFilters={hasActiveFilters}
         onChange={handleFilterChange}
+        onToggleChannel={handleToggleChannel}
+        onToggleCategory={handleToggleCategory}
         onToggleTag={handleToggleTag}
         onTogglePerson={handleTogglePerson}
         onShuffle={handleShuffle}
@@ -966,7 +984,7 @@ export function LibraryView({
               activeTagIds={filters.tagIds}
               activePersonIds={filters.personIds}
               activeChannelId={filters.channelId}
-              activeCategoryId={filters.categoryId}
+              activeCategoryIds={filters.categoryIds}
               defaultClickAction={settings["playback.default_click_action"]}
               selectionMode={selectionMode}
               isSelected={selectedIdSet.has(video.id)}
@@ -980,8 +998,8 @@ export function LibraryView({
               }}
               onFilterTag={handlePillFilterTag}
               onFilterPerson={handlePillFilterPerson}
-              onFilterChannel={(id) => handleFilterChange({ channelId: id })}
-              onFilterCategory={(id) => handleFilterChange({ categoryId: id })}
+              onFilterChannel={handleToggleChannel}
+              onFilterCategory={handleToggleCategory}
             />
           ))}
         </div>
@@ -1009,8 +1027,8 @@ export function LibraryView({
           onTaxonomyChanged={() => void fetchTaxonomy()}
           onFilterTag={handlePillFilterTag}
           onFilterPerson={handlePillFilterPerson}
-          onFilterChannel={(id) => handleFilterChange({ channelId: id })}
-          onFilterCategory={(id) => handleFilterChange({ categoryId: id })}
+          onFilterChannel={handleToggleChannel}
+          onFilterCategory={handleToggleCategory}
         />
       )}
 

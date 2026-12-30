@@ -39,8 +39,10 @@ export function listVideos(
     if (filters.channelId !== null && filters.channelId !== undefined) {
       params.set("channel_id", String(filters.channelId));
     }
-    if (filters.categoryId !== null && filters.categoryId !== undefined) {
-      params.set("category_id", String(filters.categoryId));
+    if (filters.categoryIds) {
+      for (const id of filters.categoryIds) {
+        params.append("category_ids", String(id));
+      }
     }
     if (filters.watchStatus && filters.watchStatus !== "all") {
       params.set("watch_status", filters.watchStatus);

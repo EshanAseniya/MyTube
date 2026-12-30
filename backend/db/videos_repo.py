@@ -59,7 +59,7 @@ class VideoQuery:
     person_ids: tuple[int, ...] = ()
     match_mode: MatchMode = "and"
     channel_id: int | None = None
-    category_id: int | None = None
+    category_ids: tuple[int, ...] = ()
     watch_status: WatchStatusFilter = "all"
     sort: SortMode = "recently_added"
     random_seed: int | None = None
@@ -78,7 +78,6 @@ class VideoScanState:
     mtime: float
     duration: float | None
     channel_id: int | None
-    category_id: int | None
     thumb_path: str | None
     is_missing: bool
 
@@ -112,8 +111,6 @@ class VideoRecord:
     audio_codec: str | None
     channel_id: int | None
     channel_name: str | None
-    category_id: int | None
-    category_name: str | None
     thumb_path: str | None
     thumb_version: int
     preview_path: str | None
@@ -128,6 +125,7 @@ class VideoRecord:
     updated_at: str
     tags: tuple[TaxonomyRef, ...] = ()
     people: tuple[TaxonomyRef, ...] = ()
+    categories: tuple[TaxonomyRef, ...] = ()
     sort_order: int | None = None
 
 
@@ -164,13 +162,10 @@ def sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) -> 
         SELECT
             v.title,
             v.filename,
-            COALESCE(ch.name, '') AS channel_name,
-            COALESCE(cat.name, '') AS category_name
+            COALESCE(ch.name, '') AS channel_name
         FROM videos v
         LEFT JOIN channels ch
             ON ch.id = v.channel_id AND ch.library_id = v.library_id
-        LEFT JOIN categories cat
-            ON cat.id = v.category_id AND cat.library_id = v.library_id
         WHERE v.library_id = ? AND v.id = ?
         """,
         (library_id, video_id),
@@ -202,9 +197,20 @@ def sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) -> 
         """,
         (library_id, video_id),
     ).fetchall()
+    category_rows = conn.execute(
+        """
+        SELECT c.name
+        FROM video_categories vc
+        JOIN categories c ON c.id = vc.category_id AND c.library_id = vc.library_id
+        WHERE vc.library_id = ? AND vc.video_id = ?
+        ORDER BY c.name COLLATE NOCASE ASC
+        """,
+        (library_id, video_id),
+    ).fetchall()
 
     tags_text = " ".join(str(r["name"]) for r in tag_rows)
     people_text = " ".join(str(r["name"]) for r in person_rows)
+    categories_text = " ".join(str(r["name"]) for r in category_rows)
     conn.execute(
         """
         INSERT INTO videos_fts (
@@ -221,7 +227,7 @@ def sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) -> 
             tags_text,
             people_text,
             str(row["channel_name"]),
-            str(row["category_name"]),
+            categories_text,
         ),
     )
 
@@ -236,7 +242,7 @@ def load_library_scan_states(db_path: Path, library_id: int) -> list[VideoScanSt
             """
             SELECT
                 id, library_id, folder_id, file_path, filename, title,
-                fingerprint, file_size, mtime, duration, channel_id, category_id,
+                fingerprint, file_size, mtime, duration, channel_id,
                 thumb_path, is_missing
             FROM videos
             WHERE library_id = ?
@@ -257,7 +263,6 @@ def load_library_scan_states(db_path: Path, library_id: int) -> list[VideoScanSt
                 mtime=float(row["mtime"]),
                 duration=float(row["duration"]) if row["duration"] is not None else None,
                 channel_id=int(row["channel_id"]) if row["channel_id"] is not None else None,
-                category_id=int(row["category_id"]) if row["category_id"] is not None else None,
                 thumb_path=str(row["thumb_path"]) if row["thumb_path"] is not None else None,
                 is_missing=bool(row["is_missing"]),
             )
@@ -309,10 +314,10 @@ def insert_scanned_video(
                 INSERT INTO videos (
                     library_id, folder_id, file_path, filename, title,
                     fingerprint, file_size, mtime, duration, width, height,
-                    video_codec, audio_codec, channel_id, category_id,
+                    video_codec, audio_codec, channel_id,
                     is_missing, added_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (
                     library_id,
@@ -329,12 +334,19 @@ def insert_scanned_video(
                     video_codec,
                     audio_codec,
                     channel_id,
-                    category_id,
                     now,
                     now,
                 ),
             )
             video_id = int(cursor.lastrowid)
+            if category_id is not None:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO video_categories (library_id, video_id, category_id)
+                    VALUES (?, ?, ?)
+                    """,
+                    (library_id, video_id, category_id),
+                )
             _sync_video_fts(conn, library_id, video_id)
             return video_id
     finally:
@@ -366,7 +378,7 @@ def update_video_on_rescan(
         with conn:
             current = conn.execute(
                 """
-                SELECT channel_id, category_id
+                SELECT channel_id
                 FROM videos
                 WHERE library_id = ? AND id = ?
                 """,
@@ -379,18 +391,9 @@ def update_video_on_rescan(
                 if current["channel_id"] is not None
                 else None
             )
-            category_id = (
-                int(current["category_id"])
-                if current["category_id"] is not None
-                else None
-            )
             if channel_id is None and seed_channel_name:
                 channel_id = _get_or_create_named_entity(
                     conn, "channels", library_id, seed_channel_name, now
-                )
-            if category_id is None and seed_category_name:
-                category_id = _get_or_create_named_entity(
-                    conn, "categories", library_id, seed_category_name, now
                 )
             conn.execute(
                 """
@@ -407,7 +410,6 @@ def update_video_on_rescan(
                     video_codec = ?,
                     audio_codec = ?,
                     channel_id = ?,
-                    category_id = ?,
                     is_missing = 0,
                     updated_at = ?
                 WHERE library_id = ? AND id = ?
@@ -425,12 +427,31 @@ def update_video_on_rescan(
                     video_codec,
                     audio_codec,
                     channel_id,
-                    category_id,
                     now,
                     library_id,
                     video_id,
                 ),
             )
+            if seed_category_name:
+                has_cat = conn.execute(
+                    """
+                    SELECT 1 FROM video_categories
+                    WHERE library_id = ? AND video_id = ?
+                    LIMIT 1
+                    """,
+                    (library_id, video_id),
+                ).fetchone()
+                if has_cat is None:
+                    category_id = _get_or_create_named_entity(
+                        conn, "categories", library_id, seed_category_name, now
+                    )
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO video_categories (library_id, video_id, category_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, category_id),
+                    )
             _sync_video_fts(conn, library_id, video_id)
     finally:
         conn.close()
@@ -455,7 +476,7 @@ def relink_video(
         with conn:
             current = conn.execute(
                 """
-                SELECT channel_id, category_id
+                SELECT channel_id
                 FROM videos
                 WHERE library_id = ? AND id = ?
                 """,
@@ -468,18 +489,9 @@ def relink_video(
                 if current["channel_id"] is not None
                 else None
             )
-            category_id = (
-                int(current["category_id"])
-                if current["category_id"] is not None
-                else None
-            )
             if channel_id is None and seed_channel_name:
                 channel_id = _get_or_create_named_entity(
                     conn, "channels", library_id, seed_channel_name, now
-                )
-            if category_id is None and seed_category_name:
-                category_id = _get_or_create_named_entity(
-                    conn, "categories", library_id, seed_category_name, now
                 )
             conn.execute(
                 """
@@ -490,7 +502,6 @@ def relink_video(
                     file_size = ?,
                     mtime = ?,
                     channel_id = ?,
-                    category_id = ?,
                     is_missing = 0,
                     updated_at = ?
                 WHERE library_id = ? AND id = ?
@@ -502,12 +513,31 @@ def relink_video(
                     file_size,
                     mtime,
                     channel_id,
-                    category_id,
                     now,
                     library_id,
                     video_id,
                 ),
             )
+            if seed_category_name:
+                has_cat = conn.execute(
+                    """
+                    SELECT 1 FROM video_categories
+                    WHERE library_id = ? AND video_id = ?
+                    LIMIT 1
+                    """,
+                    (library_id, video_id),
+                ).fetchone()
+                if has_cat is None:
+                    category_id = _get_or_create_named_entity(
+                        conn, "categories", library_id, seed_category_name, now
+                    )
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO video_categories (library_id, video_id, category_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, category_id),
+                    )
             _sync_video_fts(conn, library_id, video_id)
     finally:
         conn.close()
@@ -529,7 +559,7 @@ def seed_video_taxonomy_if_empty(
         with conn:
             current = conn.execute(
                 """
-                SELECT channel_id, category_id
+                SELECT channel_id
                 FROM videos
                 WHERE library_id = ? AND id = ?
                 """,
@@ -542,32 +572,51 @@ def seed_video_taxonomy_if_empty(
                 if current["channel_id"] is not None
                 else None
             )
-            new_category_id = (
-                int(current["category_id"])
-                if current["category_id"] is not None
-                else None
-            )
             changed = False
             if new_channel_id is None and seed_channel_name:
                 new_channel_id = _get_or_create_named_entity(
                     conn, "channels", library_id, seed_channel_name, now
                 )
-                changed = True
-            if new_category_id is None and seed_category_name:
-                new_category_id = _get_or_create_named_entity(
-                    conn, "categories", library_id, seed_category_name, now
+                conn.execute(
+                    """
+                    UPDATE videos
+                    SET channel_id = ?, updated_at = ?
+                    WHERE library_id = ? AND id = ?
+                    """,
+                    (new_channel_id, now, library_id, video_id),
                 )
                 changed = True
+            if seed_category_name:
+                has_cat = conn.execute(
+                    """
+                    SELECT 1 FROM video_categories
+                    WHERE library_id = ? AND video_id = ?
+                    LIMIT 1
+                    """,
+                    (library_id, video_id),
+                ).fetchone()
+                if has_cat is None:
+                    new_category_id = _get_or_create_named_entity(
+                        conn, "categories", library_id, seed_category_name, now
+                    )
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO video_categories (library_id, video_id, category_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, new_category_id),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE videos
+                        SET updated_at = ?
+                        WHERE library_id = ? AND id = ?
+                        """,
+                        (now, library_id, video_id),
+                    )
+                    changed = True
             if not changed:
                 return False
-            conn.execute(
-                """
-                UPDATE videos
-                SET channel_id = ?, category_id = ?, updated_at = ?
-                WHERE library_id = ? AND id = ?
-                """,
-                (new_channel_id, new_category_id, now, library_id, video_id),
-            )
             _sync_video_fts(conn, library_id, video_id)
             return True
     finally:
@@ -661,6 +710,7 @@ def _row_to_video_record(
     row: sqlite3.Row,
     tags: tuple[TaxonomyRef, ...] = (),
     people: tuple[TaxonomyRef, ...] = (),
+    categories: tuple[TaxonomyRef, ...] = (),
 ) -> VideoRecord:
     return VideoRecord(
         id=int(row["id"]),
@@ -679,8 +729,6 @@ def _row_to_video_record(
         audio_codec=str(row["audio_codec"]) if row["audio_codec"] is not None else None,
         channel_id=int(row["channel_id"]) if row["channel_id"] is not None else None,
         channel_name=str(row["channel_name"]) if row["channel_name"] is not None else None,
-        category_id=int(row["category_id"]) if row["category_id"] is not None else None,
-        category_name=str(row["category_name"]) if row["category_name"] is not None else None,
         thumb_path=str(row["thumb_path"]) if row["thumb_path"] is not None else None,
         thumb_version=int(row["thumb_version"]),
         preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
@@ -696,6 +744,7 @@ def _row_to_video_record(
         updated_at=str(row["updated_at"]),
         tags=tags,
         people=people,
+        categories=categories,
     )
 
 
@@ -703,9 +752,14 @@ def _hydrate_video_taxonomy(
     conn: sqlite3.Connection,
     library_id: int,
     video_ids: list[int],
-) -> tuple[dict[int, tuple[TaxonomyRef, ...]], dict[int, tuple[TaxonomyRef, ...]]]:
+) -> tuple[
+    dict[int, tuple[TaxonomyRef, ...]],
+    dict[int, tuple[TaxonomyRef, ...]],
+    dict[int, tuple[TaxonomyRef, ...]],
+]:
     tags_map: dict[int, list[TaxonomyRef]] = defaultdict(list)
     people_map: dict[int, list[TaxonomyRef]] = defaultdict(list)
+    categories_map: dict[int, list[TaxonomyRef]] = defaultdict(list)
 
     for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
         chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
@@ -741,9 +795,25 @@ def _hydrate_video_taxonomy(
                 TaxonomyRef(id=int(row["id"]), name=str(row["name"]))
             )
 
+        category_rows = conn.execute(
+            f"""
+            SELECT vc.video_id, c.id, c.name
+            FROM video_categories vc
+            JOIN categories c ON c.id = vc.category_id AND c.library_id = vc.library_id
+            WHERE vc.library_id = ? AND vc.video_id IN ({placeholders})
+            ORDER BY c.name COLLATE NOCASE ASC, c.id ASC
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        for row in category_rows:
+            categories_map[int(row["video_id"])].append(
+                TaxonomyRef(id=int(row["id"]), name=str(row["name"]))
+            )
+
     return (
         {vid: tuple(items) for vid, items in tags_map.items()},
         {vid: tuple(items) for vid, items in people_map.items()},
+        {vid: tuple(items) for vid, items in categories_map.items()},
     )
 
 
@@ -765,8 +835,6 @@ _VIDEO_SELECT_FROM = """
         v.audio_codec,
         v.channel_id,
         ch.name AS channel_name,
-        v.category_id,
-        cat.name AS category_name,
         v.thumb_path,
         v.thumb_version,
         v.preview_path,
@@ -783,8 +851,6 @@ _VIDEO_SELECT_FROM = """
     FROM videos v
     LEFT JOIN channels ch
         ON ch.id = v.channel_id AND ch.library_id = v.library_id
-    LEFT JOIN categories cat
-        ON cat.id = v.category_id AND cat.library_id = v.library_id
 """
 
 
@@ -823,10 +889,6 @@ def list_videos(
         conditions.append("v.channel_id = ?")
         params.append(q.channel_id)
 
-    if q.category_id is not None:
-        conditions.append("v.category_id = ?")
-        params.append(q.category_id)
-
     if q.watch_status != "all":
         if q.watch_status not in VALID_WATCH_STATUSES:
             raise ValueError(f"Invalid watch status filter: {q.watch_status}")
@@ -835,7 +897,8 @@ def list_videos(
 
     tag_ids = _dedupe_ids(q.tag_ids)
     person_ids = _dedupe_ids(q.person_ids)
-    if tag_ids or person_ids:
+    category_ids = _dedupe_ids(q.category_ids)
+    if tag_ids or person_ids or category_ids:
         if q.match_mode == "and":
             if tag_ids:
                 placeholders = ",".join("?" for _ in tag_ids)
@@ -865,6 +928,20 @@ def list_videos(
                     """
                 )
                 params.extend([library_id, *person_ids, len(person_ids)])
+            if category_ids:
+                placeholders = ",".join("?" for _ in category_ids)
+                conditions.append(
+                    f"""
+                    (
+                        SELECT COUNT(DISTINCT vc.category_id)
+                        FROM video_categories vc
+                        WHERE vc.library_id = ?
+                          AND vc.video_id = v.id
+                          AND vc.category_id IN ({placeholders})
+                    ) = ?
+                    """
+                )
+                params.extend([library_id, *category_ids, len(category_ids)])
         elif q.match_mode == "or":
             or_clauses: list[str] = []
             if tag_ids:
@@ -895,6 +972,20 @@ def list_videos(
                     """
                 )
                 params.extend([library_id, *person_ids])
+            if category_ids:
+                placeholders = ",".join("?" for _ in category_ids)
+                or_clauses.append(
+                    f"""
+                    EXISTS (
+                        SELECT 1
+                        FROM video_categories vc
+                        WHERE vc.library_id = ?
+                          AND vc.video_id = v.id
+                          AND vc.category_id IN ({placeholders})
+                    )
+                    """
+                )
+                params.extend([library_id, *category_ids])
             conditions.append("(" + " OR ".join(or_clauses) + ")")
         else:
             raise ValueError(f"Invalid match mode: {q.match_mode}")
@@ -935,12 +1026,15 @@ def list_videos(
     try:
         rows = conn.execute(sql, [*params, *order_params]).fetchall()
         video_ids = [int(row["id"]) for row in rows]
-        tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, video_ids)
+        tags_map, people_map, categories_map = _hydrate_video_taxonomy(
+            conn, library_id, video_ids
+        )
         return [
             _row_to_video_record(
                 row,
                 tags=tags_map.get(int(row["id"]), ()),
                 people=people_map.get(int(row["id"]), ()),
+                categories=categories_map.get(int(row["id"]), ()),
             )
             for row in rows
         ]
@@ -959,11 +1053,14 @@ def _get_video_on_conn(
     ).fetchone()
     if row is None:
         return None
-    tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, [video_id])
+    tags_map, people_map, categories_map = _hydrate_video_taxonomy(
+        conn, library_id, [video_id]
+    )
     return _row_to_video_record(
         row,
         tags=tags_map.get(video_id, ()),
         people=people_map.get(video_id, ()),
+        categories=categories_map.get(video_id, ()),
     )
 
 
@@ -985,7 +1082,7 @@ def _verify_single_ref(
     library_id: int,
     item_id: int,
 ) -> None:
-    if table not in {"channels", "categories"}:
+    if table not in {"channels"}:
         raise ValueError(f"Unsupported entity table: {table}")
     row = conn.execute(
         f"SELECT 1 FROM {table} WHERE library_id = ? AND id = ?",
@@ -1030,7 +1127,7 @@ def _verify_multi_refs(
     library_id: int,
     item_ids: list[int],
 ) -> None:
-    if table not in {"tags", "people"}:
+    if table not in {"tags", "people", "categories"}:
         raise ValueError(f"Unsupported entity table: {table}")
     if not item_ids:
         return
@@ -1133,12 +1230,15 @@ def _get_videos_by_ids_on_conn(
         ).fetchall()
         for row in rows:
             rows_by_id[int(row["id"])] = row
-    tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, video_ids)
+    tags_map, people_map, categories_map = _hydrate_video_taxonomy(
+        conn, library_id, video_ids
+    )
     return [
         _row_to_video_record(
             rows_by_id[vid],
             tags=tags_map.get(vid, ()),
             people=people_map.get(vid, ()),
+            categories=categories_map.get(vid, ()),
         )
         for vid in video_ids
         if vid in rows_by_id
@@ -1152,7 +1252,7 @@ def update_video_metadata(
     *,
     title: object = UNSET,
     channel_id: object = UNSET,
-    category_id: object = UNSET,
+    category_ids: object = UNSET,
     tag_ids: object = UNSET,
     person_ids: object = UNSET,
     watch_status: object = UNSET,
@@ -1164,7 +1264,7 @@ def update_video_metadata(
         with conn:
             current = conn.execute(
                 """
-                SELECT title, channel_id, category_id, watch_status, sort_order
+                SELECT title, channel_id, watch_status, sort_order
                 FROM videos
                 WHERE library_id = ? AND id = ?
                 """,
@@ -1193,19 +1293,6 @@ def update_video_metadata(
                     cid = int(channel_id)  # type: ignore[arg-type]
                     _verify_single_ref(conn, "channels", library_id, cid)
                     new_channel_id = cid
-
-            new_category_id: int | None = (
-                int(current["category_id"])
-                if current["category_id"] is not None
-                else None
-            )
-            if category_id is not UNSET:
-                if category_id is None:
-                    new_category_id = None
-                else:
-                    cat_id = int(category_id)  # type: ignore[arg-type]
-                    _verify_single_ref(conn, "categories", library_id, cat_id)
-                    new_category_id = cat_id
 
             new_watch_status = str(current["watch_status"])
             if watch_status is not UNSET:
@@ -1261,12 +1348,27 @@ def update_video_metadata(
                         (library_id, video_id, pid),
                     )
 
+            if category_ids is not UNSET:
+                deduped_categories = _dedupe_ids(category_ids)  # type: ignore[arg-type]
+                _verify_multi_refs(conn, "categories", library_id, deduped_categories)
+                conn.execute(
+                    "DELETE FROM video_categories WHERE library_id = ? AND video_id = ?",
+                    (library_id, video_id),
+                )
+                for cat_id in deduped_categories:
+                    conn.execute(
+                        """
+                        INSERT INTO video_categories (library_id, video_id, category_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, cat_id),
+                    )
+
             conn.execute(
                 """
                 UPDATE videos
                 SET title = ?,
                     channel_id = ?,
-                    category_id = ?,
                     watch_status = ?,
                     sort_order = ?,
                     updated_at = ?
@@ -1275,7 +1377,6 @@ def update_video_metadata(
                 (
                     new_title,
                     new_channel_id,
-                    new_category_id,
                     new_watch_status,
                     new_sort_order,
                     now,
@@ -1369,8 +1470,8 @@ def bulk_update_videos(
     *,
     tags: BulkTaxonomyOp | None = None,
     people: BulkTaxonomyOp | None = None,
+    categories: BulkTaxonomyOp | None = None,
     channel_id: object = UNSET,
-    category_id: object = UNSET,
     watch_status: object = UNSET,
 ) -> list[VideoRecord]:
     deduped_video_ids = _dedupe_ids(video_ids)
@@ -1380,8 +1481,8 @@ def bulk_update_videos(
     if (
         tags is None
         and people is None
+        and categories is None
         and channel_id is UNSET
-        and category_id is UNSET
         and watch_status is UNSET
     ):
         raise ValueError("At least one bulk edit field must be provided")
@@ -1397,6 +1498,12 @@ def bulk_update_videos(
         if people.mode not in VALID_BULK_MODES:
             raise ValueError(f"Invalid people bulk mode: {people.mode!r}")
         deduped_person_ids = _dedupe_ids(people.ids)
+
+    deduped_category_ids: list[int] = []
+    if categories is not None:
+        if categories.mode not in VALID_BULK_MODES:
+            raise ValueError(f"Invalid categories bulk mode: {categories.mode!r}")
+        deduped_category_ids = _dedupe_ids(categories.ids)
 
     if watch_status is not UNSET:
         if (
@@ -1415,23 +1522,20 @@ def bulk_update_videos(
             if channel_id is not UNSET and channel_id is not None:
                 _verify_single_ref(conn, "channels", library_id, int(channel_id))  # type: ignore[arg-type]
 
-            if category_id is not UNSET and category_id is not None:
-                _verify_single_ref(conn, "categories", library_id, int(category_id))  # type: ignore[arg-type]
-
             if tags is not None:
                 _verify_multi_refs(conn, "tags", library_id, deduped_tag_ids)
 
             if people is not None:
                 _verify_multi_refs(conn, "people", library_id, deduped_person_ids)
 
+            if categories is not None:
+                _verify_multi_refs(conn, "categories", library_id, deduped_category_ids)
+
             set_clauses: list[str] = ["updated_at = ?"]
             set_params: list[object] = [now]
             if channel_id is not UNSET:
                 set_clauses.append("channel_id = ?")
                 set_params.append(None if channel_id is None else int(channel_id))  # type: ignore[arg-type]
-            if category_id is not UNSET:
-                set_clauses.append("category_id = ?")
-                set_params.append(None if category_id is None else int(category_id))  # type: ignore[arg-type]
             if watch_status is not UNSET:
                 set_clauses.append("watch_status = ?")
                 set_params.append(str(watch_status))
@@ -1469,6 +1573,17 @@ def bulk_update_videos(
                     video_ids=deduped_video_ids,
                     mode=people.mode,
                     item_ids=deduped_person_ids,
+                )
+
+            if categories is not None:
+                _apply_bulk_multi_op(
+                    conn,
+                    join_table="video_categories",
+                    fk_col="category_id",
+                    library_id=library_id,
+                    video_ids=deduped_video_ids,
+                    mode=categories.mode,
+                    item_ids=deduped_category_ids,
                 )
 
             for vid in deduped_video_ids:
