@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS libraries (
     auto_seed_channel INTEGER NOT NULL DEFAULT 0,
     auto_seed_category INTEGER NOT NULL DEFAULT 0,
     view_mode TEXT NOT NULL DEFAULT 'flat',
+    sort_order INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -278,6 +279,10 @@ def init_connection(conn: sqlite3.Connection) -> None:
         if "view_mode" not in lib_cols:
             conn.execute(
                 "ALTER TABLE libraries ADD COLUMN view_mode TEXT NOT NULL DEFAULT 'flat';"
+            )
+        if "sort_order" not in lib_cols:
+            conn.execute(
+                "ALTER TABLE libraries ADD COLUMN sort_order INTEGER;"
             )
         cols = {
             str(row["name"])

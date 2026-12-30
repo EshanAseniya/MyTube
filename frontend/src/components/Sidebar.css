@@ -212,6 +212,7 @@
 }
 
 .sidebar__lib-item {
+  position: relative;
   width: 100%;
   min-height: 2em;
   display: flex;
@@ -227,6 +228,41 @@
   color: var(--color-text-secondary);
   cursor: pointer;
   text-align: left;
+}
+
+.sidebar__lib-item--draggable {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.sidebar__lib-item--draggable:active {
+  cursor: grabbing;
+}
+
+.sidebar__lib-item--dragging {
+  opacity: 0.45;
+  border-color: var(--color-border-strong);
+}
+
+.sidebar__lib-item--drop-before::before,
+.sidebar__lib-item--drop-after::after {
+  content: "";
+  position: absolute;
+  left: var(--space-1);
+  right: var(--space-1);
+  height: 2px;
+  background-color: var(--color-accent);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+.sidebar__lib-item--drop-before::before {
+  top: -2px;
+}
+
+.sidebar__lib-item--drop-after::after {
+  bottom: -2px;
 }
 
 .sidebar__lib-item:hover {

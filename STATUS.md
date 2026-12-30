@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI + Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI + Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover + Persisted Library Ordering (v7 schema) & Sidebar Drag-and-Drop
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -11,13 +11,19 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **86 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **88 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors (`#hex`/`rgb()`/`rgba()`), **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Persisted Library Ordering (v7 Schema) & Sidebar Drag-and-Drop Note
+- **SQLite v6→v7 migration (`backend/db/schema.py`):** Bumped `SCHEMA_VERSION = 7` and added idempotent nullable `libraries.sort_order INTEGER` column (existing rows without `sort_order` remain ordered by `name COLLATE NOCASE ASC, id ASC` until ordered or a new library is created).
+- **Repository & API (`backend/db/libraries_repo.py`, `backend/api/routes_libraries.py`):** Added `sort_order` on `LibraryRecord` / `LibraryOut`, updated `list_libraries()` to order by `COALESCE(l.sort_order, 2147483647) ASC, l.name COLLATE NOCASE ASC, l.id ASC`, updated `create_library()` to preserve pre-existing order and append newly created libraries cleanly at the end, and added transactional `reorder_libraries()` + `PUT /api/libraries/order` accepting `{ ordered_library_ids: list[int] }` (rejecting duplicates/incomplete lists with `400` and unknown IDs with `404`).
+- **Sidebar drag-and-drop & Library Picker sync (`frontend/src/types/models.ts`, `frontend/src/api/libraries.ts`, `frontend/src/App.tsx`, `frontend/src/components/Sidebar.tsx`, `Sidebar.css`):** Added `sort_order` and `reorderLibraries()`, optimistic reorder state in `App.tsx` with rollback on API error (keeping `Sidebar` and `LibraryPicker` automatically in sync), and HTML5 drag-and-drop on expanded Sidebar library items with `didDragRef` click suppression, `user-select: none`, and theme-token-only drop-target hairline indicators (`::before`/`::after` with `var(--color-accent)`). Collapsed Sidebar mode stays clean and unobstructed.
+- **Tests:** Updated `backend/tests/test_multi_categories.py` (`SCHEMA_VERSION >= 6`) and added `test_library_order_persistence_append_and_validation` and `test_v6_to_v7_library_sort_order_migration_idempotency` in `backend/tests/test_libraries_api.py` (**88 passed**).
 
 ## VideoCard Direct-Detail Button & Title-Wrap Fix Note
 - **Direct detail action (`frontend/src/components/VideoCard.tsx`, `VideoCard.css`):** Removed the `⋯` dropdown menu (`menuOpen` state, `menuWrapRef`, outside-click/`Escape` listener, dropdown JSX, and unused `.video-card__menu-wrap`/`.video-card__menu`/`.video-card__menu-item` styles). Clicking `⋯` now stops propagation and calls `onOpenDetail(video)` directly with `aria-label="Details & Edit for <title>"` and `title="Details & Edit"`. Quick-reorder controls (`sortOrderControls` / `QuickEditPopover`) and the tag overflow popover remain unaffected.

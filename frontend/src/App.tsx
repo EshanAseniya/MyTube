@@ -4,6 +4,7 @@ import {
   createLibrary,
   deleteLibrary,
   listLibraries,
+  reorderLibraries,
   updateLibrary,
 } from "./api/libraries";
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
@@ -130,6 +131,35 @@ export function App() {
       prev.map((item) => (item.id === updated.id ? updated : item))
     );
   }, []);
+
+  const handleReorderLibraries = useCallback(
+    async (orderedIds: number[]) => {
+      let previousSnapshot: Library[] = [];
+      setLibraries((prev) => {
+        previousSnapshot = prev;
+        const byId = new Map(prev.map((lib) => [lib.id, lib]));
+        const next: Library[] = [];
+        for (const id of orderedIds) {
+          const item = byId.get(id);
+          if (!item) return prev;
+          next.push({ ...item, sort_order: next.length });
+        }
+        if (next.length !== prev.length) return prev;
+        return next;
+      });
+      setLibrariesError(null);
+      try {
+        const persisted = await reorderLibraries(orderedIds);
+        setLibraries(persisted);
+      } catch (err: unknown) {
+        setLibraries(previousSnapshot);
+        setLibrariesError(
+          err instanceof Error ? err.message : "Failed to reorder libraries"
+        );
+      }
+    },
+    []
+  );
 
   async function handleSaveLibrary(payload: LibraryCreatePayload) {
     if (modal.kind === "create") {
@@ -297,6 +327,7 @@ export function App() {
         historyOpen={historyOpen}
         onGoPicker={handleGoPicker}
         onSelectLibrary={handleSelectLibrary}
+        onReorderLibraries={handleReorderLibraries}
         onCreateLibrary={() => setModal({ kind: "create" })}
         onToggleHistory={handleToggleHistory}
         onOpenSettings={() => setActiveView("settings")}

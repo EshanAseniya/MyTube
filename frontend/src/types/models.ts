@@ -38,6 +38,7 @@ export interface Library {
   auto_seed_channel: boolean;
   auto_seed_category: boolean;
   view_mode: LibraryViewMode;
+  sort_order: number | null;
   folders: LibraryFolder[];
   video_count: number;
   missing_count: number;
@@ -59,6 +60,10 @@ export interface LibraryUpdatePayload {
   auto_seed_channel?: boolean;
   auto_seed_category?: boolean;
   view_mode?: LibraryViewMode;
+}
+
+export interface ReorderLibrariesPayload {
+  ordered_library_ids: number[];
 }
 
 export type ScanState = "idle" | "running" | "completed" | "failed";

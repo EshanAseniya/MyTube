@@ -3,6 +3,7 @@ import type {
   Library,
   LibraryCreatePayload,
   LibraryUpdatePayload,
+  ReorderLibrariesPayload,
 } from "../types/models";
 
 export function listLibraries(): Promise<Library[]> {
@@ -35,5 +36,17 @@ export function updateLibrary(
 export function deleteLibrary(libraryId: number): Promise<void> {
   return apiRequest<void>(`/api/libraries/${libraryId}`, {
     method: "DELETE",
+  });
+}
+
+export function reorderLibraries(
+  orderedLibraryIds: number[]
+): Promise<Library[]> {
+  const payload: ReorderLibrariesPayload = {
+    ordered_library_ids: orderedLibraryIds,
+  };
+  return apiRequest<Library[]>("/api/libraries/order", {
+    method: "PUT",
+    body: JSON.stringify(payload),
   });
 }

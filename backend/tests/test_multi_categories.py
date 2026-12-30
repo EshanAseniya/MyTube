@@ -187,7 +187,7 @@ def test_v5_to_v6_migration_backfill_and_idempotency(tmp_path: Path) -> None:
     conn = connect(db_path)
     try:
         assert conn.execute("PRAGMA user_version;").fetchone()[0] == SCHEMA_VERSION
-        assert SCHEMA_VERSION == 6
+        assert SCHEMA_VERSION >= 6
 
         rows = conn.execute(
             "SELECT library_id, video_id, category_id FROM video_categories ORDER BY video_id"

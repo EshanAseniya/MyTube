@@ -40,6 +40,7 @@ class LibraryRecord:
     created_at: str
     updated_at: str
     view_mode: str = "flat"
+    sort_order: int | None = None
 
 
 def _now_iso() -> str:
@@ -112,6 +113,7 @@ def _row_to_library(conn: sqlite3.Connection, row: sqlite3.Row) -> LibraryRecord
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
         view_mode=str(row["view_mode"]),
+        sort_order=int(row["sort_order"]) if row["sort_order"] is not None else None,
     )
 
 
@@ -126,6 +128,7 @@ def _fetch_library_row(
             l.auto_seed_channel,
             l.auto_seed_category,
             l.view_mode,
+            l.sort_order,
             l.created_at,
             l.updated_at,
             (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
@@ -148,12 +151,13 @@ def list_libraries(db_path: Path) -> list[LibraryRecord]:
                 l.auto_seed_channel,
                 l.auto_seed_category,
                 l.view_mode,
+                l.sort_order,
                 l.created_at,
                 l.updated_at,
                 (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
                 (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 1) AS missing_count
             FROM libraries l
-            ORDER BY l.name COLLATE NOCASE ASC, l.id ASC
+            ORDER BY COALESCE(l.sort_order, 2147483647) ASC, l.name COLLATE NOCASE ASC, l.id ASC
             """
         ).fetchall()
         return [_row_to_library(conn, row) for row in rows]
@@ -187,18 +191,52 @@ def create_library(
     conn = connect(db_path)
     try:
         with conn:
+            has_null = (
+                conn.execute(
+                    "SELECT 1 FROM libraries WHERE sort_order IS NULL LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            if has_null:
+                existing_ids = [
+                    int(r["id"])
+                    for r in conn.execute(
+                        """
+                        SELECT id
+                        FROM libraries
+                        ORDER BY COALESCE(sort_order, 2147483647) ASC, name COLLATE NOCASE ASC, id ASC
+                        """
+                    ).fetchall()
+                ]
+                for idx, existing_id in enumerate(existing_ids):
+                    conn.execute(
+                        "UPDATE libraries SET sort_order = ? WHERE id = ?",
+                        (idx, existing_id),
+                    )
+                next_sort_order = len(existing_ids)
+            else:
+                max_row = conn.execute(
+                    "SELECT MAX(sort_order) AS max_order FROM libraries"
+                ).fetchone()
+                next_sort_order = (
+                    int(max_row["max_order"]) + 1
+                    if max_row is not None and max_row["max_order"] is not None
+                    else 0
+                )
+
             cursor = conn.execute(
                 """
                 INSERT INTO libraries (
-                    name, auto_seed_channel, auto_seed_category, view_mode, created_at, updated_at
+                    name, auto_seed_channel, auto_seed_category, view_mode, sort_order, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     cleaned_name,
                     int(auto_seed_channel),
                     int(auto_seed_category),
                     view_mode,
+                    next_sort_order,
                     now,
                     now,
                 ),
@@ -320,6 +358,65 @@ def update_library(
         return _row_to_library(conn, row)
     except sqlite3.IntegrityError as exc:
         raise LibraryConflictError(f"Library name already exists") from exc
+    finally:
+        conn.close()
+
+
+def reorder_libraries(
+    db_path: Path, ordered_library_ids: list[int]
+) -> list[LibraryRecord]:
+    if len(set(ordered_library_ids)) != len(ordered_library_ids):
+        raise ValueError("Duplicate library IDs are not allowed")
+
+    conn = connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            existing_rows = conn.execute("SELECT id FROM libraries").fetchall()
+            existing_ids = {int(row["id"]) for row in existing_rows}
+
+            unknown_ids = [
+                lib_id for lib_id in ordered_library_ids if lib_id not in existing_ids
+            ]
+            if unknown_ids:
+                raise LibraryNotFoundError(
+                    f"Libraries not found: {', '.join(str(i) for i in unknown_ids)}"
+                )
+
+            if set(ordered_library_ids) != existing_ids:
+                missing_ids = sorted(existing_ids - set(ordered_library_ids))
+                raise ValueError(
+                    f"ordered_library_ids must include all libraries (missing: {', '.join(str(i) for i in missing_ids)})"
+                )
+
+            for idx, lib_id in enumerate(ordered_library_ids):
+                conn.execute(
+                    "UPDATE libraries SET sort_order = ? WHERE id = ?",
+                    (idx, lib_id),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+        rows = conn.execute(
+            """
+            SELECT
+                l.id,
+                l.name,
+                l.auto_seed_channel,
+                l.auto_seed_category,
+                l.view_mode,
+                l.sort_order,
+                l.created_at,
+                l.updated_at,
+                (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
+                (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 1) AS missing_count
+            FROM libraries l
+            ORDER BY COALESCE(l.sort_order, 2147483647) ASC, l.name COLLATE NOCASE ASC, l.id ASC
+            """
+        ).fetchall()
+        return [_row_to_library(conn, row) for row in rows]
     finally:
         conn.close()
 

@@ -15,6 +15,7 @@ from backend.db.libraries_repo import (
     delete_library,
     get_library,
     list_libraries,
+    reorder_libraries,
     update_library,
 )
 
@@ -32,6 +33,7 @@ class LibraryOut(BaseModel):
     auto_seed_channel: bool
     auto_seed_category: bool
     view_mode: str
+    sort_order: int | None = None
     folders: list[LibraryFolderOut]
     video_count: int
     missing_count: int
@@ -73,6 +75,10 @@ class LibraryUpdateIn(BaseModel):
         return cleaned
 
 
+class ReorderLibrariesIn(BaseModel):
+    ordered_library_ids: list[int]
+
+
 def _to_library_out(record: LibraryRecord) -> LibraryOut:
     return LibraryOut(
         id=record.id,
@@ -80,6 +86,7 @@ def _to_library_out(record: LibraryRecord) -> LibraryOut:
         auto_seed_channel=record.auto_seed_channel,
         auto_seed_category=record.auto_seed_category,
         view_mode=record.view_mode,
+        sort_order=record.sort_order,
         folders=[LibraryFolderOut(**asdict(folder)) for folder in record.folders],
         video_count=record.video_count,
         missing_count=record.missing_count,
@@ -115,6 +122,20 @@ def build_libraries_router(db_path: Path) -> APIRouter:
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
             ) from exc
         return _to_library_out(record)
+
+    @router.put("/order", response_model=list[LibraryOut])
+    def api_reorder_libraries(payload: ReorderLibrariesIn) -> list[LibraryOut]:
+        try:
+            records = reorder_libraries(db_path, payload.ordered_library_ids)
+        except LibraryNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        return [_to_library_out(item) for item in records]
 
     @router.get("/{library_id}", response_model=LibraryOut)
     def api_get_library(library_id: int) -> LibraryOut:
