@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from backend.config import (
+    APP_NAME,
+    CACHE_DIR,
+    FRONTEND_DIST_DIR,
+    get_binaries_status,
+)
+
+
+class BinaryStatusModel(BaseModel):
+    name: str
+    available: bool
+    path: str | None
+    expected_path: str
+    download_hint: str
+
+
+class HealthResponse(BaseModel):
+    app_name: str
+    status: Literal["ok"]
+    binaries: dict[str, BinaryStatusModel]
+
+
+def create_app(
+    *,
+    bin_dir: Path | None = None,
+    cache_dir: Path | None = None,
+    dist_dir: Path | None = None,
+) -> FastAPI:
+    app = FastAPI(title=APP_NAME)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+        ],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health", response_model=HealthResponse)
+    def health() -> HealthResponse:
+        statuses = get_binaries_status(bin_dir)
+        return HealthResponse(
+            app_name=APP_NAME,
+            status="ok",
+            binaries={
+                key: BinaryStatusModel(**asdict(info))
+                for key, info in statuses.items()
+            },
+        )
+
+    resolved_cache = cache_dir if cache_dir is not None else CACHE_DIR
+    if resolved_cache.is_dir():
+        app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
+
+    resolved_dist = dist_dir if dist_dir is not None else FRONTEND_DIST_DIR
+    if resolved_dist.is_dir():
+        app.mount("/", StaticFiles(directory=str(resolved_dist), html=True), name="frontend")
+
+    return app
+
+
+app = create_app()

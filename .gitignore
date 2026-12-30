@@ -1,0 +1,33 @@
+# Portable binaries (user-provided, never committed)
+bin/*.exe
+bin/mpv/
+bin/*.dll
+bin/*.bat
+bin/*.com
+
+# Local app data and caches
+.cache/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+*.log
+
+# Worker / OS
+.worker/
+Thumbs.db
+Desktop.ini
+.DS_Store
