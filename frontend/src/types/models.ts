@@ -71,6 +71,71 @@ export interface ScanStatus {
   finished_at: string | null;
 }
 
+export type TaxonomyKind = "tags" | "people" | "channels" | "categories";
+
+export interface TaxonomyRef {
+  id: number;
+  name: string;
+}
+
+export interface TaxonomyItem {
+  id: number;
+  library_id: number;
+  name: string;
+  video_count: number;
+  created_at: string;
+}
+
+export interface LibraryTaxonomy {
+  tags: TaxonomyItem[];
+  people: TaxonomyItem[];
+  channels: TaxonomyItem[];
+  categories: TaxonomyItem[];
+}
+
+export type WatchStatus = "unwatched" | "in_progress" | "watched";
+export type WatchStatusFilter = "all" | WatchStatus;
+export type MatchMode = "and" | "or";
+export type SortMode =
+  | "recently_added"
+  | "file_modified"
+  | "duration"
+  | "last_watched"
+  | "title"
+  | "random";
+
+export interface VideoFilterState {
+  q: string;
+  tagIds: number[];
+  personIds: number[];
+  matchMode: MatchMode;
+  channelId: number | null;
+  categoryId: number | null;
+  watchStatus: WatchStatusFilter;
+  sort: SortMode;
+  randomSeed: number | null;
+}
+
+export interface VideoUpdatePayload {
+  title?: string;
+  channel_id?: number | null;
+  category_id?: number | null;
+  tag_ids?: number[];
+  person_ids?: number[];
+  watch_status?: WatchStatus;
+}
+
+export interface ThumbnailCandidate {
+  index: number;
+  timestamp: number;
+  url: string;
+}
+
+export interface ThumbnailCandidatesResponse {
+  video_id: number;
+  candidates: ThumbnailCandidate[];
+}
+
 export interface VideoItem {
   id: number;
   library_id: number;
@@ -83,22 +148,22 @@ export interface VideoItem {
   duration: number | null;
   width: number | null;
   height: number | null;
-  video_codec: string | NoneOrString;
-  audio_codec: string | NoneOrString;
+  video_codec: string | null;
+  audio_codec: string | null;
   channel_id: number | null;
   channel_name: string | null;
   category_id: number | null;
   category_name: string | null;
+  tags: TaxonomyRef[];
+  people: TaxonomyRef[];
   thumb_url: string | null;
   preview_url: string | null;
   preview_status: string;
   resume_position: number;
   watch_count: number;
-  watch_status: "unwatched" | "in_progress" | "watched";
+  watch_status: WatchStatus;
   last_watched_at: string | null;
   is_missing: boolean;
   added_at: string;
   updated_at: string;
 }
-
-type NoneOrString = string | null;

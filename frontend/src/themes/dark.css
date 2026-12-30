@@ -14,6 +14,28 @@
   --color-accent: #ff4444;
   --color-accent-hover: #ff6262;
   --color-accent-contrast: #ffffff;
+  --color-accent-subtle: #331919;
+  --color-accent-border: #8f2d2d;
+
+  --color-pill-tag-bg: #1e2430;
+  --color-pill-tag-border: #33415a;
+  --color-pill-tag-text: #a9c6ff;
+  --color-pill-tag-active-bg: #2b4470;
+
+  --color-pill-person-bg: #281e30;
+  --color-pill-person-border: #4d3560;
+  --color-pill-person-text: #ddb3ff;
+  --color-pill-person-active-bg: #533170;
+
+  --color-pill-channel-bg: #1a2824;
+  --color-pill-channel-border: #2e5347;
+  --color-pill-channel-text: #8ce3c3;
+  --color-pill-channel-active-bg: #235947;
+
+  --color-pill-category-bg: #2b2416;
+  --color-pill-category-border: #5e4b22;
+  --color-pill-category-text: #f3cf7a;
+  --color-pill-category-active-bg: #634b19;
 
   --color-warning-bg: #2b2111;
   --color-warning-border: #8a5f1d;

@@ -6,12 +6,18 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-sm);
+  cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .video-card:hover {
   border-color: var(--color-border-strong);
   background-color: var(--color-surface-elevated);
+}
+
+.video-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .video-card--missing {
@@ -70,6 +76,12 @@
   border: 1px solid var(--color-warning-border);
 }
 
+.video-card__badge--status {
+  top: var(--space-2);
+  right: var(--space-2);
+  bottom: auto;
+}
+
 .video-card__body {
   display: flex;
   flex-direction: column;
@@ -104,11 +116,60 @@
   gap: var(--space-1);
 }
 
-.video-card__pill {
+.video-pill {
   padding: 2px var(--space-2);
   font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  background-color: var(--color-surface-elevated);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.video-pill--channel {
+  background-color: var(--color-pill-channel-bg);
+  border-color: var(--color-pill-channel-border);
+  color: var(--color-pill-channel-text);
+}
+
+.video-pill--channel.video-pill--active,
+.video-pill--channel:hover {
+  background-color: var(--color-pill-channel-active-bg);
+  color: var(--color-text);
+}
+
+.video-pill--category {
+  background-color: var(--color-pill-category-bg);
+  border-color: var(--color-pill-category-border);
+  color: var(--color-pill-category-text);
+}
+
+.video-pill--category.video-pill--active,
+.video-pill--category:hover {
+  background-color: var(--color-pill-category-active-bg);
+  color: var(--color-text);
+}
+
+.video-pill--tag {
+  background-color: var(--color-pill-tag-bg);
+  border-color: var(--color-pill-tag-border);
+  color: var(--color-pill-tag-text);
+}
+
+.video-pill--tag.video-pill--active,
+.video-pill--tag:hover {
+  background-color: var(--color-pill-tag-active-bg);
+  color: var(--color-text);
+}
+
+.video-pill--person {
+  background-color: var(--color-pill-person-bg);
+  border-color: var(--color-pill-person-border);
+  color: var(--color-pill-person-text);
+}
+
+.video-pill--person.video-pill--active,
+.video-pill--person:hover {
+  background-color: var(--color-pill-person-active-bg);
+  color: var(--color-text);
 }

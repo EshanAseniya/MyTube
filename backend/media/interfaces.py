@@ -25,6 +25,21 @@ class ThumbnailResult:
     error_message: str | None = None
 
 
+@dataclass(frozen=True)
+class ThumbnailCandidate:
+    index: int
+    timestamp: float
+    output_path: Path
+
+
+@dataclass(frozen=True)
+class ThumbnailCandidatesResult:
+    ok: bool
+    candidates: tuple[ThumbnailCandidate, ...] = ()
+    error_code: str | None = None
+    error_message: str | None = None
+
+
 class MediaProcessor(Protocol):
     def probe(self, file_path: Path) -> ProbeResult:
         """Extract media metadata from a video file without modifying it."""
@@ -38,4 +53,15 @@ class MediaProcessor(Protocol):
         duration: float | None = None,
     ) -> ThumbnailResult:
         """Generate a Phase 1 smart thumbnail into output_path."""
+        ...
+
+    def extract_thumbnail_candidates(
+        self,
+        file_path: Path,
+        output_dir: Path,
+        *,
+        duration: float | None = None,
+        count: int = 5,
+    ) -> ThumbnailCandidatesResult:
+        """Extract evenly-spaced candidate frames into output_dir."""
         ...

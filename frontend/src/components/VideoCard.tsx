@@ -4,6 +4,15 @@ import "./VideoCard.css";
 
 interface VideoCardProps {
   video: VideoItem;
+  activeTagIds: number[];
+  activePersonIds: number[];
+  activeChannelId: number | null;
+  activeCategoryId: number | null;
+  onOpenDetail: (video: VideoItem) => void;
+  onFilterTag: (tagId: number) => void;
+  onFilterPerson: (personId: number) => void;
+  onFilterChannel: (channelId: number) => void;
+  onFilterCategory: (categoryId: number) => void;
 }
 
 function formatDuration(seconds: number | null): string | null {
@@ -34,7 +43,18 @@ function getExtension(filename: string): string {
   return idx >= 0 ? filename.slice(idx + 1).toUpperCase() : "VIDEO";
 }
 
-export function VideoCard({ video }: VideoCardProps) {
+export function VideoCard({
+  video,
+  activeTagIds,
+  activePersonIds,
+  activeChannelId,
+  activeCategoryId,
+  onOpenDetail,
+  onFilterTag,
+  onFilterPerson,
+  onFilterChannel,
+  onFilterCategory,
+}: VideoCardProps) {
   const [thumbFailed, setThumbFailed] = useState(false);
 
   useEffect(() => {
@@ -44,11 +64,25 @@ export function VideoCard({ video }: VideoCardProps) {
   const durationLabel = formatDuration(video.duration);
   const resolutionLabel =
     video.width && video.height ? `${video.width}x${video.height}` : null;
+  const hasPills =
+    Boolean(video.channel_id && video.channel_name) ||
+    Boolean(video.category_id && video.category_name) ||
+    video.tags.length > 0 ||
+    video.people.length > 0;
 
   return (
     <article
       className={`video-card${video.is_missing ? " video-card--missing" : ""}`}
       title={video.file_path}
+      onClick={() => onOpenDetail(video)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpenDetail(video);
+        }
+      }}
     >
       <div className="video-card__media">
         {video.thumb_url && !thumbFailed ? (
@@ -69,6 +103,11 @@ export function VideoCard({ video }: VideoCardProps) {
             Missing
           </span>
         )}
+        {video.watch_status !== "unwatched" && (
+          <span className="video-card__badge video-card__badge--status">
+            {video.watch_status === "watched" ? "Watched" : "In Progress"}
+          </span>
+        )}
         {durationLabel && (
           <span className="video-card__badge">{durationLabel}</span>
         )}
@@ -81,14 +120,62 @@ export function VideoCard({ video }: VideoCardProps) {
           {video.video_codec && <span>{video.video_codec.toUpperCase()}</span>}
           <span>{formatFileSize(video.file_size)}</span>
         </div>
-        {(video.channel_name || video.category_name) && (
+        {hasPills && (
           <div className="video-card__pills">
-            {video.channel_name && (
-              <span className="video-card__pill">{video.channel_name}</span>
+            {video.channel_id !== null && video.channel_name && (
+              <button
+                type="button"
+                className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFilterChannel(video.channel_id!);
+                }}
+                title={`Filter by channel: ${video.channel_name}`}
+              >
+                {video.channel_name}
+              </button>
             )}
-            {video.category_name && (
-              <span className="video-card__pill">{video.category_name}</span>
+            {video.category_id !== null && video.category_name && (
+              <button
+                type="button"
+                className={`video-pill video-pill--category${activeCategoryId === video.category_id ? " video-pill--active" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFilterCategory(video.category_id!);
+                }}
+                title={`Filter by category: ${video.category_name}`}
+              >
+                {video.category_name}
+              </button>
             )}
+            {video.tags.map((tag) => (
+              <button
+                key={`t-${tag.id}`}
+                type="button"
+                className={`video-pill video-pill--tag${activeTagIds.includes(tag.id) ? " video-pill--active" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFilterTag(tag.id);
+                }}
+                title={`Filter by tag: ${tag.name}`}
+              >
+                #{tag.name}
+              </button>
+            ))}
+            {video.people.map((person) => (
+              <button
+                key={`p-${person.id}`}
+                type="button"
+                className={`video-pill video-pill--person${activePersonIds.includes(person.id) ? " video-pill--active" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFilterPerson(person.id);
+                }}
+                title={`Filter by person: ${person.name}`}
+              >
+                @{person.name}
+              </button>
+            ))}
           </div>
         )}
       </div>

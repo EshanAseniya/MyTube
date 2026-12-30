@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS videos (
     channel_id INTEGER,
     category_id INTEGER,
     thumb_path TEXT,
+    thumb_version INTEGER NOT NULL DEFAULT 1,
     preview_path TEXT,
     preview_status TEXT NOT NULL DEFAULT 'pending',
     resume_position REAL NOT NULL DEFAULT 0,
@@ -215,8 +216,19 @@ def connect(db_path: Path) -> sqlite3.Connection:
 def init_connection(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys = ON;")
     version = conn.execute("PRAGMA user_version;").fetchone()[0]
-    if version < SCHEMA_VERSION:
+    if version == 0:
         conn.executescript(SCHEMA_SQL)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+        conn.commit()
+    elif version < SCHEMA_VERSION:
+        cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(videos);").fetchall()
+        }
+        if "thumb_version" not in cols:
+            conn.execute(
+                "ALTER TABLE videos ADD COLUMN thumb_version INTEGER NOT NULL DEFAULT 1;"
+            )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
 

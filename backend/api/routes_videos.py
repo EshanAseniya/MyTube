@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+import os
+import shutil
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from backend.db.libraries_repo import get_library
+from backend.db.videos_repo import (
+    UNSET,
+    InvalidTaxonomyReferenceError,
+    MatchMode,
+    SortMode,
+    VideoNotFoundError,
+    VideoQuery,
+    VideoRecord,
+    WatchStatus,
+    WatchStatusFilter,
+    get_video,
+    list_videos,
+    set_video_thumb_path,
+    update_video_metadata,
+)
+from backend.media.interfaces import MediaProcessor
+
+
+class TaxonomyRefOut(BaseModel):
+    id: int
+    name: str
+
+
+class VideoOut(BaseModel):
+    id: int
+    library_id: int
+    folder_id: int | None
+    file_path: str
+    filename: str
+    title: str
+    file_size: int
+    mtime: float
+    duration: float | None
+    width: int | None
+    height: int | None
+    video_codec: str | None
+    audio_codec: str | None
+    channel_id: int | None
+    channel_name: str | None
+    category_id: int | None
+    category_name: str | None
+    tags: list[TaxonomyRefOut]
+    people: list[TaxonomyRefOut]
+    thumb_url: str | None
+    preview_url: str | None
+    preview_status: str
+    resume_position: float
+    watch_count: int
+    watch_status: str
+    last_watched_at: str | None
+    is_missing: bool
+    added_at: str
+    updated_at: str
+
+
+class VideoUpdateIn(BaseModel):
+    title: str | None = None
+    channel_id: int | None = None
+    category_id: int | None = None
+    tag_ids: list[int] | None = None
+    person_ids: list[int] | None = None
+    watch_status: WatchStatus | None = None
+
+
+class ThumbnailCandidateOut(BaseModel):
+    index: int
+    timestamp: float
+    url: str
+
+
+class ThumbnailCandidatesOut(BaseModel):
+    video_id: int
+    candidates: list[ThumbnailCandidateOut]
+
+
+class ThumbnailSelectIn(BaseModel):
+    candidate_index: int = Field(..., ge=0, le=4)
+
+
+def _to_video_out(record: VideoRecord) -> VideoOut:
+    thumb_url = (
+        f"/cache/{record.thumb_path}?v={record.thumb_version}"
+        if record.thumb_path
+        else None
+    )
+    return VideoOut(
+        id=record.id,
+        library_id=record.library_id,
+        folder_id=record.folder_id,
+        file_path=record.file_path,
+        filename=record.filename,
+        title=record.title,
+        file_size=record.file_size,
+        mtime=record.mtime,
+        duration=record.duration,
+        width=record.width,
+        height=record.height,
+        video_codec=record.video_codec,
+        audio_codec=record.audio_codec,
+        channel_id=record.channel_id,
+        channel_name=record.channel_name,
+        category_id=record.category_id,
+        category_name=record.category_name,
+        tags=[TaxonomyRefOut(id=t.id, name=t.name) for t in record.tags],
+        people=[TaxonomyRefOut(id=p.id, name=p.name) for p in record.people],
+        thumb_url=thumb_url,
+        preview_url=f"/cache/{record.preview_path}" if record.preview_path else None,
+        preview_status=record.preview_status,
+        resume_position=record.resume_position,
+        watch_count=record.watch_count,
+        watch_status=record.watch_status,
+        last_watched_at=record.last_watched_at,
+        is_missing=record.is_missing,
+        added_at=record.added_at,
+        updated_at=record.updated_at,
+    )
+
+
+def build_videos_router(
+    db_path: Path,
+    cache_dir: Path,
+    processor: MediaProcessor,
+) -> APIRouter:
+    router = APIRouter(
+        prefix="/api/libraries/{library_id}/videos",
+        tags=["videos"],
+    )
+
+    def _require_library(library_id: int) -> None:
+        if get_library(db_path, library_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Library {library_id} not found",
+            )
+
+    @router.get("", response_model=list[VideoOut])
+    def api_list_videos(
+        library_id: int,
+        q: str | None = None,
+        tag_ids: list[int] = Query(default=[]),
+        person_ids: list[int] = Query(default=[]),
+        match_mode: MatchMode = "and",
+        channel_id: int | None = None,
+        category_id: int | None = None,
+        watch_status: WatchStatusFilter = "all",
+        sort: SortMode = "recently_added",
+        random_seed: int | None = None,
+    ) -> list[VideoOut]:
+        _require_library(library_id)
+        query = VideoQuery(
+            search=q,
+            tag_ids=tuple(tag_ids),
+            person_ids=tuple(person_ids),
+            match_mode=match_mode,
+            channel_id=channel_id,
+            category_id=category_id,
+            watch_status=watch_status,
+            sort=sort,
+            random_seed=random_seed,
+        )
+        return [_to_video_out(row) for row in list_videos(db_path, library_id, query)]
+
+    @router.get("/{video_id}", response_model=VideoOut)
+    def api_get_video(library_id: int, video_id: int) -> VideoOut:
+        _require_library(library_id)
+        record = get_video(db_path, library_id, video_id)
+        if record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Video {video_id} not found in library {library_id}",
+            )
+        return _to_video_out(record)
+
+    @router.patch("/{video_id}", response_model=VideoOut)
+    def api_update_video(
+        library_id: int,
+        video_id: int,
+        payload: VideoUpdateIn,
+    ) -> VideoOut:
+        _require_library(library_id)
+        fields = payload.model_fields_set
+        try:
+            updated = update_video_metadata(
+                db_path,
+                library_id,
+                video_id,
+                title=payload.title if "title" in fields else UNSET,
+                channel_id=payload.channel_id if "channel_id" in fields else UNSET,
+                category_id=payload.category_id if "category_id" in fields else UNSET,
+                tag_ids=payload.tag_ids if "tag_ids" in fields else UNSET,
+                person_ids=payload.person_ids if "person_ids" in fields else UNSET,
+                watch_status=payload.watch_status if "watch_status" in fields else UNSET,
+            )
+        except VideoNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except (InvalidTaxonomyReferenceError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        return _to_video_out(updated)
+
+    @router.post(
+        "/{video_id}/thumbnail/candidates",
+        response_model=ThumbnailCandidatesOut,
+    )
+    def api_extract_thumbnail_candidates(
+        library_id: int,
+        video_id: int,
+    ) -> ThumbnailCandidatesOut:
+        _require_library(library_id)
+        record = get_video(db_path, library_id, video_id)
+        if record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Video {video_id} not found in library {library_id}",
+            )
+
+        candidates_dir = (
+            cache_dir / str(library_id) / "thumbs" / "candidates" / str(video_id)
+        )
+        result = processor.extract_thumbnail_candidates(
+            Path(record.file_path),
+            candidates_dir,
+            duration=record.duration,
+            count=5,
+        )
+        if not result.ok:
+            code = result.error_code
+            detail = result.error_message or "Failed to extract candidate frames"
+            if code == "binary_missing":
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail
+                )
+            if code == "file_missing":
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=detail
+                )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail
+            )
+
+        version_ts = int(time.time() * 1000)
+        return ThumbnailCandidatesOut(
+            video_id=video_id,
+            candidates=[
+                ThumbnailCandidateOut(
+                    index=item.index,
+                    timestamp=item.timestamp,
+                    url=(
+                        f"/cache/{library_id}/thumbs/candidates/{video_id}/"
+                        f"{item.output_path.name}?v={version_ts}"
+                    ),
+                )
+                for item in result.candidates
+            ],
+        )
+
+    @router.post("/{video_id}/thumbnail/select", response_model=VideoOut)
+    def api_select_thumbnail_candidate(
+        library_id: int,
+        video_id: int,
+        payload: ThumbnailSelectIn,
+    ) -> VideoOut:
+        _require_library(library_id)
+        record = get_video(db_path, library_id, video_id)
+        if record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Video {video_id} not found in library {library_id}",
+            )
+
+        candidate_path = (
+            cache_dir
+            / str(library_id)
+            / "thumbs"
+            / "candidates"
+            / str(video_id)
+            / f"frame_{payload.candidate_index}.jpg"
+        )
+        if not candidate_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Candidate frame {payload.candidate_index} not found",
+            )
+
+        thumbs_dir = cache_dir / str(library_id) / "thumbs"
+        thumbs_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = thumbs_dir / f"{video_id}.jpg"
+        temp_path = thumbs_dir / f"{video_id}.tmp.jpg"
+        shutil.copyfile(candidate_path, temp_path)
+        os.replace(temp_path, dest_path)
+
+        rel_thumb_path = f"{library_id}/thumbs/{video_id}.jpg"
+        set_video_thumb_path(
+            db_path,
+            library_id=library_id,
+            video_id=video_id,
+            thumb_path=rel_thumb_path,
+        )
+        updated = get_video(db_path, library_id, video_id)
+        assert updated is not None
+        return _to_video_out(updated)
+
+    return router

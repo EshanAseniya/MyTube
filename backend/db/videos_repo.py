@@ -1,11 +1,59 @@
 from __future__ import annotations
 
+import re
 import sqlite3
+import time
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from backend.db.schema import connect
+
+SortMode = Literal[
+    "recently_added",
+    "file_modified",
+    "duration",
+    "last_watched",
+    "title",
+    "random",
+]
+MatchMode = Literal["and", "or"]
+WatchStatus = Literal["unwatched", "in_progress", "watched"]
+WatchStatusFilter = Literal["all", "unwatched", "in_progress", "watched"]
+
+VALID_WATCH_STATUSES: frozenset[str] = frozenset({"unwatched", "in_progress", "watched"})
+_FTS_TOKEN_RE = re.compile(r"[0-9A-Za-z\u0080-\uffff]+")
+_HYDRATE_CHUNK_SIZE = 500
+UNSET: object = object()
+
+
+class VideoNotFoundError(Exception):
+    pass
+
+
+class InvalidTaxonomyReferenceError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class TaxonomyRef:
+    id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class VideoQuery:
+    search: str | None = None
+    tag_ids: tuple[int, ...] = ()
+    person_ids: tuple[int, ...] = ()
+    match_mode: MatchMode = "and"
+    channel_id: int | None = None
+    category_id: int | None = None
+    watch_status: WatchStatusFilter = "all"
+    sort: SortMode = "recently_added"
+    random_seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +95,7 @@ class VideoRecord:
     category_id: int | None
     category_name: str | None
     thumb_path: str | None
+    thumb_version: int
     preview_path: str | None
     preview_status: str
     resume_position: float
@@ -56,6 +105,8 @@ class VideoRecord:
     is_missing: bool
     added_at: str
     updated_at: str
+    tags: tuple[TaxonomyRef, ...] = ()
+    people: tuple[TaxonomyRef, ...] = ()
 
 
 def _now_iso() -> str:
@@ -85,7 +136,7 @@ def _get_or_create_named_entity(
     return int(cursor.lastrowid)
 
 
-def _sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) -> None:
+def sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) -> None:
     row = conn.execute(
         """
         SELECT
@@ -151,6 +202,9 @@ def _sync_video_fts(conn: sqlite3.Connection, library_id: int, video_id: int) ->
             str(row["category_name"]),
         ),
     )
+
+
+_sync_video_fts = sync_video_fts
 
 
 def load_library_scan_states(db_path: Path, library_id: int) -> list[VideoScanState]:
@@ -504,19 +558,32 @@ def set_video_thumb_path(
     library_id: int,
     video_id: int,
     thumb_path: str,
-) -> None:
+) -> int:
     now = _now_iso()
+    version_floor = int(time.time() * 1000)
     conn = connect(db_path)
     try:
         with conn:
-            conn.execute(
+            cursor = conn.execute(
                 """
                 UPDATE videos
-                SET thumb_path = ?, updated_at = ?
+                SET thumb_path = ?,
+                    thumb_version = MAX(thumb_version + 1, ?),
+                    updated_at = ?
                 WHERE library_id = ? AND id = ?
                 """,
-                (thumb_path, now, library_id, video_id),
+                (thumb_path, version_floor, now, library_id, video_id),
             )
+            if cursor.rowcount == 0:
+                raise VideoNotFoundError(
+                    f"Video {video_id} not found in library {library_id}"
+                )
+            row = conn.execute(
+                "SELECT thumb_version FROM videos WHERE library_id = ? AND id = ?",
+                (library_id, video_id),
+            ).fetchone()
+            assert row is not None
+            return int(row["thumb_version"])
     finally:
         conn.close()
 
@@ -550,82 +617,513 @@ def set_videos_missing_flag(
         conn.close()
 
 
-def list_videos(db_path: Path, library_id: int) -> list[VideoRecord]:
+def _dedupe_ids(raw_ids: tuple[int, ...] | list[int]) -> list[int]:
+    seen: set[int] = set()
+    result: list[int] = []
+    for item in raw_ids:
+        val = int(item)
+        if val not in seen:
+            seen.add(val)
+            result.append(val)
+    return result
+
+
+def _build_fts_query(raw: str) -> str | None:
+    tokens = _FTS_TOKEN_RE.findall(raw)
+    if not tokens:
+        return None
+    return " ".join(f'"{token}"*' for token in tokens)
+
+
+def _row_to_video_record(
+    row: sqlite3.Row,
+    tags: tuple[TaxonomyRef, ...] = (),
+    people: tuple[TaxonomyRef, ...] = (),
+) -> VideoRecord:
+    return VideoRecord(
+        id=int(row["id"]),
+        library_id=int(row["library_id"]),
+        folder_id=int(row["folder_id"]) if row["folder_id"] is not None else None,
+        file_path=str(row["file_path"]),
+        filename=str(row["filename"]),
+        title=str(row["title"]),
+        fingerprint=str(row["fingerprint"]) if row["fingerprint"] is not None else None,
+        file_size=int(row["file_size"]),
+        mtime=float(row["mtime"]),
+        duration=float(row["duration"]) if row["duration"] is not None else None,
+        width=int(row["width"]) if row["width"] is not None else None,
+        height=int(row["height"]) if row["height"] is not None else None,
+        video_codec=str(row["video_codec"]) if row["video_codec"] is not None else None,
+        audio_codec=str(row["audio_codec"]) if row["audio_codec"] is not None else None,
+        channel_id=int(row["channel_id"]) if row["channel_id"] is not None else None,
+        channel_name=str(row["channel_name"]) if row["channel_name"] is not None else None,
+        category_id=int(row["category_id"]) if row["category_id"] is not None else None,
+        category_name=str(row["category_name"]) if row["category_name"] is not None else None,
+        thumb_path=str(row["thumb_path"]) if row["thumb_path"] is not None else None,
+        thumb_version=int(row["thumb_version"]),
+        preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
+        preview_status=str(row["preview_status"]),
+        resume_position=float(row["resume_position"]),
+        watch_count=int(row["watch_count"]),
+        watch_status=str(row["watch_status"]),
+        last_watched_at=str(row["last_watched_at"]) if row["last_watched_at"] is not None else None,
+        is_missing=bool(row["is_missing"]),
+        added_at=str(row["added_at"]),
+        updated_at=str(row["updated_at"]),
+        tags=tags,
+        people=people,
+    )
+
+
+def _hydrate_video_taxonomy(
+    conn: sqlite3.Connection,
+    library_id: int,
+    video_ids: list[int],
+) -> tuple[dict[int, tuple[TaxonomyRef, ...]], dict[int, tuple[TaxonomyRef, ...]]]:
+    tags_map: dict[int, list[TaxonomyRef]] = defaultdict(list)
+    people_map: dict[int, list[TaxonomyRef]] = defaultdict(list)
+
+    for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
+        chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+        placeholders = ",".join("?" for _ in chunk)
+
+        tag_rows = conn.execute(
+            f"""
+            SELECT vt.video_id, t.id, t.name
+            FROM video_tags vt
+            JOIN tags t ON t.id = vt.tag_id AND t.library_id = vt.library_id
+            WHERE vt.library_id = ? AND vt.video_id IN ({placeholders})
+            ORDER BY t.name COLLATE NOCASE ASC, t.id ASC
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        for row in tag_rows:
+            tags_map[int(row["video_id"])].append(
+                TaxonomyRef(id=int(row["id"]), name=str(row["name"]))
+            )
+
+        person_rows = conn.execute(
+            f"""
+            SELECT vp.video_id, p.id, p.name
+            FROM video_people vp
+            JOIN people p ON p.id = vp.person_id AND p.library_id = vp.library_id
+            WHERE vp.library_id = ? AND vp.video_id IN ({placeholders})
+            ORDER BY p.name COLLATE NOCASE ASC, p.id ASC
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        for row in person_rows:
+            people_map[int(row["video_id"])].append(
+                TaxonomyRef(id=int(row["id"]), name=str(row["name"]))
+            )
+
+    return (
+        {vid: tuple(items) for vid, items in tags_map.items()},
+        {vid: tuple(items) for vid, items in people_map.items()},
+    )
+
+
+_VIDEO_SELECT_FROM = """
+    SELECT
+        v.id,
+        v.library_id,
+        v.folder_id,
+        v.file_path,
+        v.filename,
+        v.title,
+        v.fingerprint,
+        v.file_size,
+        v.mtime,
+        v.duration,
+        v.width,
+        v.height,
+        v.video_codec,
+        v.audio_codec,
+        v.channel_id,
+        ch.name AS channel_name,
+        v.category_id,
+        cat.name AS category_name,
+        v.thumb_path,
+        v.thumb_version,
+        v.preview_path,
+        v.preview_status,
+        v.resume_position,
+        v.watch_count,
+        v.watch_status,
+        v.last_watched_at,
+        v.is_missing,
+        v.added_at,
+        v.updated_at
+    FROM videos v
+    LEFT JOIN channels ch
+        ON ch.id = v.channel_id AND ch.library_id = v.library_id
+    LEFT JOIN categories cat
+        ON cat.id = v.category_id AND cat.library_id = v.library_id
+"""
+
+
+def list_videos(
+    db_path: Path,
+    library_id: int,
+    query: VideoQuery | None = None,
+) -> list[VideoRecord]:
+    q = query if query is not None else VideoQuery()
+    conditions: list[str] = ["v.library_id = ?"]
+    params: list[object] = [library_id]
+
+    if q.search is not None:
+        cleaned_search = q.search.strip()
+        if cleaned_search:
+            fts_query = _build_fts_query(cleaned_search)
+            if fts_query is not None:
+                conditions.append(
+                    """
+                    v.id IN (
+                        SELECT video_id
+                        FROM videos_fts
+                        WHERE library_id = ? AND videos_fts MATCH ?
+                    )
+                    """
+                )
+                params.extend([library_id, fts_query])
+            else:
+                like_term = f"%{cleaned_search.lower()}%"
+                conditions.append(
+                    "(LOWER(v.title) LIKE ? OR LOWER(v.filename) LIKE ?)"
+                )
+                params.extend([like_term, like_term])
+
+    if q.channel_id is not None:
+        conditions.append("v.channel_id = ?")
+        params.append(q.channel_id)
+
+    if q.category_id is not None:
+        conditions.append("v.category_id = ?")
+        params.append(q.category_id)
+
+    if q.watch_status != "all":
+        if q.watch_status not in VALID_WATCH_STATUSES:
+            raise ValueError(f"Invalid watch status filter: {q.watch_status}")
+        conditions.append("v.watch_status = ?")
+        params.append(q.watch_status)
+
+    tag_ids = _dedupe_ids(q.tag_ids)
+    person_ids = _dedupe_ids(q.person_ids)
+    if tag_ids or person_ids:
+        if q.match_mode == "and":
+            if tag_ids:
+                placeholders = ",".join("?" for _ in tag_ids)
+                conditions.append(
+                    f"""
+                    (
+                        SELECT COUNT(DISTINCT vt.tag_id)
+                        FROM video_tags vt
+                        WHERE vt.library_id = ?
+                          AND vt.video_id = v.id
+                          AND vt.tag_id IN ({placeholders})
+                    ) = ?
+                    """
+                )
+                params.extend([library_id, *tag_ids, len(tag_ids)])
+            if person_ids:
+                placeholders = ",".join("?" for _ in person_ids)
+                conditions.append(
+                    f"""
+                    (
+                        SELECT COUNT(DISTINCT vp.person_id)
+                        FROM video_people vp
+                        WHERE vp.library_id = ?
+                          AND vp.video_id = v.id
+                          AND vp.person_id IN ({placeholders})
+                    ) = ?
+                    """
+                )
+                params.extend([library_id, *person_ids, len(person_ids)])
+        elif q.match_mode == "or":
+            or_clauses: list[str] = []
+            if tag_ids:
+                placeholders = ",".join("?" for _ in tag_ids)
+                or_clauses.append(
+                    f"""
+                    EXISTS (
+                        SELECT 1
+                        FROM video_tags vt
+                        WHERE vt.library_id = ?
+                          AND vt.video_id = v.id
+                          AND vt.tag_id IN ({placeholders})
+                    )
+                    """
+                )
+                params.extend([library_id, *tag_ids])
+            if person_ids:
+                placeholders = ",".join("?" for _ in person_ids)
+                or_clauses.append(
+                    f"""
+                    EXISTS (
+                        SELECT 1
+                        FROM video_people vp
+                        WHERE vp.library_id = ?
+                          AND vp.video_id = v.id
+                          AND vp.person_id IN ({placeholders})
+                    )
+                    """
+                )
+                params.extend([library_id, *person_ids])
+            conditions.append("(" + " OR ".join(or_clauses) + ")")
+        else:
+            raise ValueError(f"Invalid match mode: {q.match_mode}")
+
+    order_params: list[object] = []
+    if q.sort == "recently_added":
+        order_sql = "ORDER BY v.is_missing ASC, v.added_at DESC, v.id DESC"
+    elif q.sort == "file_modified":
+        order_sql = "ORDER BY v.is_missing ASC, v.mtime DESC, v.id DESC"
+    elif q.sort == "duration":
+        order_sql = (
+            "ORDER BY v.is_missing ASC, (v.duration IS NULL) ASC, "
+            "v.duration DESC, v.id DESC"
+        )
+    elif q.sort == "last_watched":
+        order_sql = (
+            "ORDER BY v.is_missing ASC, (v.last_watched_at IS NULL) ASC, "
+            "v.last_watched_at DESC, v.added_at DESC, v.id DESC"
+        )
+    elif q.sort == "title":
+        order_sql = "ORDER BY v.is_missing ASC, v.title COLLATE NOCASE ASC, v.id ASC"
+    elif q.sort == "random":
+        if q.random_seed is not None:
+            order_sql = (
+                "ORDER BY v.is_missing ASC, "
+                "((v.id * 1103515245 + ?) & 2147483647) ASC, v.id ASC"
+            )
+            order_params.append(int(q.random_seed))
+        else:
+            order_sql = "ORDER BY v.is_missing ASC, RANDOM()"
+    else:
+        raise ValueError(f"Invalid sort mode: {q.sort}")
+
+    where_sql = " AND ".join(conditions)
+    sql = f"{_VIDEO_SELECT_FROM} WHERE {where_sql} {order_sql}"
+
     conn = connect(db_path)
     try:
-        rows = conn.execute(
-            """
-            SELECT
-                v.id,
-                v.library_id,
-                v.folder_id,
-                v.file_path,
-                v.filename,
-                v.title,
-                v.fingerprint,
-                v.file_size,
-                v.mtime,
-                v.duration,
-                v.width,
-                v.height,
-                v.video_codec,
-                v.audio_codec,
-                v.channel_id,
-                ch.name AS channel_name,
-                v.category_id,
-                cat.name AS category_name,
-                v.thumb_path,
-                v.preview_path,
-                v.preview_status,
-                v.resume_position,
-                v.watch_count,
-                v.watch_status,
-                v.last_watched_at,
-                v.is_missing,
-                v.added_at,
-                v.updated_at
-            FROM videos v
-            LEFT JOIN channels ch
-                ON ch.id = v.channel_id AND ch.library_id = v.library_id
-            LEFT JOIN categories cat
-                ON cat.id = v.category_id AND cat.library_id = v.library_id
-            WHERE v.library_id = ?
-            ORDER BY v.is_missing ASC, v.added_at DESC, v.id DESC
-            """,
-            (library_id,),
-        ).fetchall()
+        rows = conn.execute(sql, [*params, *order_params]).fetchall()
+        video_ids = [int(row["id"]) for row in rows]
+        tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, video_ids)
         return [
-            VideoRecord(
-                id=int(row["id"]),
-                library_id=int(row["library_id"]),
-                folder_id=int(row["folder_id"]) if row["folder_id"] is not None else None,
-                file_path=str(row["file_path"]),
-                filename=str(row["filename"]),
-                title=str(row["title"]),
-                fingerprint=str(row["fingerprint"]) if row["fingerprint"] is not None else None,
-                file_size=int(row["file_size"]),
-                mtime=float(row["mtime"]),
-                duration=float(row["duration"]) if row["duration"] is not None else None,
-                width=int(row["width"]) if row["width"] is not None else None,
-                height=int(row["height"]) if row["height"] is not None else None,
-                video_codec=str(row["video_codec"]) if row["video_codec"] is not None else None,
-                audio_codec=str(row["audio_codec"]) if row["audio_codec"] is not None else None,
-                channel_id=int(row["channel_id"]) if row["channel_id"] is not None else None,
-                channel_name=str(row["channel_name"]) if row["channel_name"] is not None else None,
-                category_id=int(row["category_id"]) if row["category_id"] is not None else None,
-                category_name=str(row["category_name"]) if row["category_name"] is not None else None,
-                thumb_path=str(row["thumb_path"]) if row["thumb_path"] is not None else None,
-                preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
-                preview_status=str(row["preview_status"]),
-                resume_position=float(row["resume_position"]),
-                watch_count=int(row["watch_count"]),
-                watch_status=str(row["watch_status"]),
-                last_watched_at=str(row["last_watched_at"]) if row["last_watched_at"] is not None else None,
-                is_missing=bool(row["is_missing"]),
-                added_at=str(row["added_at"]),
-                updated_at=str(row["updated_at"]),
+            _row_to_video_record(
+                row,
+                tags=tags_map.get(int(row["id"]), ()),
+                people=people_map.get(int(row["id"]), ()),
             )
             for row in rows
         ]
+    finally:
+        conn.close()
+
+
+def _get_video_on_conn(
+    conn: sqlite3.Connection,
+    library_id: int,
+    video_id: int,
+) -> VideoRecord | None:
+    row = conn.execute(
+        f"{_VIDEO_SELECT_FROM} WHERE v.library_id = ? AND v.id = ?",
+        (library_id, video_id),
+    ).fetchone()
+    if row is None:
+        return None
+    tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, [video_id])
+    return _row_to_video_record(
+        row,
+        tags=tags_map.get(video_id, ()),
+        people=people_map.get(video_id, ()),
+    )
+
+
+def get_video(
+    db_path: Path,
+    library_id: int,
+    video_id: int,
+) -> VideoRecord | None:
+    conn = connect(db_path)
+    try:
+        return _get_video_on_conn(conn, library_id, video_id)
+    finally:
+        conn.close()
+
+
+def _verify_single_ref(
+    conn: sqlite3.Connection,
+    table: str,
+    library_id: int,
+    item_id: int,
+) -> None:
+    if table not in {"channels", "categories"}:
+        raise ValueError(f"Unsupported entity table: {table}")
+    row = conn.execute(
+        f"SELECT 1 FROM {table} WHERE library_id = ? AND id = ?",
+        (library_id, item_id),
+    ).fetchone()
+    if row is None:
+        raise InvalidTaxonomyReferenceError(
+            f"{table[:-1].capitalize()} {item_id} does not exist in library {library_id}"
+        )
+
+
+def _verify_multi_refs(
+    conn: sqlite3.Connection,
+    table: str,
+    library_id: int,
+    item_ids: list[int],
+) -> None:
+    if table not in {"tags", "people"}:
+        raise ValueError(f"Unsupported entity table: {table}")
+    if not item_ids:
+        return
+    placeholders = ",".join("?" for _ in item_ids)
+    rows = conn.execute(
+        f"""
+        SELECT id
+        FROM {table}
+        WHERE library_id = ? AND id IN ({placeholders})
+        """,
+        [library_id, *item_ids],
+    ).fetchall()
+    found = {int(r["id"]) for r in rows}
+    missing = [iid for iid in item_ids if iid not in found]
+    if missing:
+        raise InvalidTaxonomyReferenceError(
+            f"Invalid {table} IDs {missing} for library {library_id}"
+        )
+
+
+def update_video_metadata(
+    db_path: Path,
+    library_id: int,
+    video_id: int,
+    *,
+    title: object = UNSET,
+    channel_id: object = UNSET,
+    category_id: object = UNSET,
+    tag_ids: object = UNSET,
+    person_ids: object = UNSET,
+    watch_status: object = UNSET,
+) -> VideoRecord:
+    now = _now_iso()
+    conn = connect(db_path)
+    try:
+        with conn:
+            current = conn.execute(
+                """
+                SELECT title, channel_id, category_id, watch_status
+                FROM videos
+                WHERE library_id = ? AND id = ?
+                """,
+                (library_id, video_id),
+            ).fetchone()
+            if current is None:
+                raise VideoNotFoundError(
+                    f"Video {video_id} not found in library {library_id}"
+                )
+
+            new_title = str(current["title"])
+            if title is not UNSET:
+                if not isinstance(title, str) or not title.strip():
+                    raise ValueError("Video title cannot be blank")
+                new_title = title.strip()
+
+            new_channel_id: int | None = (
+                int(current["channel_id"])
+                if current["channel_id"] is not None
+                else None
+            )
+            if channel_id is not UNSET:
+                if channel_id is None:
+                    new_channel_id = None
+                else:
+                    cid = int(channel_id)  # type: ignore[arg-type]
+                    _verify_single_ref(conn, "channels", library_id, cid)
+                    new_channel_id = cid
+
+            new_category_id: int | None = (
+                int(current["category_id"])
+                if current["category_id"] is not None
+                else None
+            )
+            if category_id is not UNSET:
+                if category_id is None:
+                    new_category_id = None
+                else:
+                    cat_id = int(category_id)  # type: ignore[arg-type]
+                    _verify_single_ref(conn, "categories", library_id, cat_id)
+                    new_category_id = cat_id
+
+            new_watch_status = str(current["watch_status"])
+            if watch_status is not UNSET:
+                if (
+                    not isinstance(watch_status, str)
+                    or watch_status not in VALID_WATCH_STATUSES
+                ):
+                    raise ValueError(f"Invalid watch status: {watch_status!r}")
+                new_watch_status = watch_status
+
+            if tag_ids is not UNSET:
+                deduped_tags = _dedupe_ids(tag_ids)  # type: ignore[arg-type]
+                _verify_multi_refs(conn, "tags", library_id, deduped_tags)
+                conn.execute(
+                    "DELETE FROM video_tags WHERE library_id = ? AND video_id = ?",
+                    (library_id, video_id),
+                )
+                for tid in deduped_tags:
+                    conn.execute(
+                        """
+                        INSERT INTO video_tags (library_id, video_id, tag_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, tid),
+                    )
+
+            if person_ids is not UNSET:
+                deduped_people = _dedupe_ids(person_ids)  # type: ignore[arg-type]
+                _verify_multi_refs(conn, "people", library_id, deduped_people)
+                conn.execute(
+                    "DELETE FROM video_people WHERE library_id = ? AND video_id = ?",
+                    (library_id, video_id),
+                )
+                for pid in deduped_people:
+                    conn.execute(
+                        """
+                        INSERT INTO video_people (library_id, video_id, person_id)
+                        VALUES (?, ?, ?)
+                        """,
+                        (library_id, video_id, pid),
+                    )
+
+            conn.execute(
+                """
+                UPDATE videos
+                SET title = ?,
+                    channel_id = ?,
+                    category_id = ?,
+                    watch_status = ?,
+                    updated_at = ?
+                WHERE library_id = ? AND id = ?
+                """,
+                (
+                    new_title,
+                    new_channel_id,
+                    new_category_id,
+                    new_watch_status,
+                    now,
+                    library_id,
+                    video_id,
+                ),
+            )
+            sync_video_fts(conn, library_id, video_id)
+
+        updated = _get_video_on_conn(conn, library_id, video_id)
+        assert updated is not None
+        return updated
     finally:
         conn.close()

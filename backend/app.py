@@ -11,6 +11,8 @@ from pydantic import BaseModel
 
 from backend.api.routes_libraries import build_libraries_router
 from backend.api.routes_scan import build_scan_router
+from backend.api.routes_taxonomy import build_taxonomy_router
+from backend.api.routes_videos import build_videos_router
 from backend.config import (
     APP_NAME,
     CACHE_DIR,
@@ -90,6 +92,8 @@ def create_app(
 
     app.include_router(build_libraries_router(resolved_db))
     app.include_router(build_scan_router(resolved_db, scan_manager))
+    app.include_router(build_taxonomy_router(resolved_db))
+    app.include_router(build_videos_router(resolved_db, resolved_cache, processor))
 
     app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
 

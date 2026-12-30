@@ -6,7 +6,12 @@ import subprocess
 from pathlib import Path
 
 from backend.config import resolve_binary
-from backend.media.interfaces import ProbeResult, ThumbnailResult
+from backend.media.interfaces import (
+    ProbeResult,
+    ThumbnailCandidate,
+    ThumbnailCandidatesResult,
+    ThumbnailResult,
+)
 
 PROBE_TIMEOUT_SECONDS = 30
 THUMB_TIMEOUT_SECONDS = 45
@@ -235,3 +240,114 @@ class FFmpegMediaProcessor:
 
         os.replace(temp_path, output_path)
         return ThumbnailResult(ok=True, output_path=output_path)
+
+    def _extract_single_frame(
+        self,
+        ffmpeg_path: str,
+        file_path: Path,
+        output_path: Path,
+        timestamp: float,
+    ) -> bool:
+        temp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
+        cmd = [ffmpeg_path, "-nostdin", "-y", "-hide_banner", "-loglevel", "error"]
+        if timestamp > 0.0:
+            cmd.extend(["-ss", str(timestamp)])
+        cmd.extend(
+            [
+                "-i",
+                str(file_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                f"scale={THUMB_WIDTH}:-2",
+                "-q:v",
+                "4",
+                str(temp_path),
+            ]
+        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=THUMB_TIMEOUT_SECONDS,
+                check=False,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            temp_path.unlink(missing_ok=True)
+            return False
+
+        if proc.returncode != 0 or not temp_path.is_file() or temp_path.stat().st_size == 0:
+            temp_path.unlink(missing_ok=True)
+            return False
+
+        os.replace(temp_path, output_path)
+        return True
+
+    def extract_thumbnail_candidates(
+        self,
+        file_path: Path,
+        output_dir: Path,
+        *,
+        duration: float | None = None,
+        count: int = 5,
+    ) -> ThumbnailCandidatesResult:
+        ffmpeg_path = self._get_ffmpeg()
+        if not ffmpeg_path:
+            return ThumbnailCandidatesResult(
+                ok=False,
+                error_code="binary_missing",
+                error_message="ffmpeg binary not found in ./bin/ffmpeg.exe",
+            )
+        if not file_path.is_file():
+            return ThumbnailCandidatesResult(
+                ok=False,
+                error_code="file_missing",
+                error_message=f"File not found: {file_path}",
+            )
+
+        resolved_duration = duration
+        if resolved_duration is None:
+            probed = self.probe(file_path)
+            if probed.ok:
+                resolved_duration = probed.duration
+
+        if resolved_duration is not None and resolved_duration > 0.1:
+            max_seek = max(0.0, round(resolved_duration - 0.05, 2))
+            timestamps = [
+                max(0.0, min(round(resolved_duration * (i + 1) / (count + 1), 2), max_seek))
+                for i in range(count)
+            ]
+        else:
+            timestamps = [0.0 for _ in range(count)]
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for old_frame in output_dir.glob("frame_*.jpg"):
+            old_frame.unlink(missing_ok=True)
+
+        candidates: list[ThumbnailCandidate] = []
+        for index, ts in enumerate(timestamps):
+            frame_path = output_dir / f"frame_{index}.jpg"
+            extracted = self._extract_single_frame(ffmpeg_path, file_path, frame_path, ts)
+            actual_ts = ts
+            if not extracted and ts > 0.0:
+                extracted = self._extract_single_frame(ffmpeg_path, file_path, frame_path, 0.0)
+                actual_ts = 0.0
+            if extracted:
+                candidates.append(
+                    ThumbnailCandidate(
+                        index=index,
+                        timestamp=actual_ts,
+                        output_path=frame_path,
+                    )
+                )
+
+        if not candidates:
+            return ThumbnailCandidatesResult(
+                ok=False,
+                error_code="candidates_failed",
+                error_message="Failed to extract any candidate thumbnail frames",
+            )
+
+        return ThumbnailCandidatesResult(ok=True, candidates=tuple(candidates))

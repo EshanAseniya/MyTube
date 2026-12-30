@@ -122,3 +122,95 @@ def test_live_ffprobe_thumbnail_and_scan_smoke(tmp_path: Path) -> None:
     # Strictly read-only: user clip was not modified in any way
     assert hashlib.sha256(clip_path.read_bytes()).hexdigest() == digest_before
     assert clip_path.stat().st_mtime_ns == mtime_before
+
+
+def test_live_five_frame_candidates_and_thumbnail_override(tmp_path: Path) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    from fastapi.testclient import TestClient
+
+    from backend.app import create_app
+
+    ffmpeg_info = resolve_binary("ffmpeg")
+    ffprobe_info = resolve_binary("ffprobe")
+    if not (ffmpeg_info.available and ffprobe_info.available):
+        pytest.skip("Portable ffmpeg.exe/ffprobe.exe not present in ./bin/")
+
+    assert ffmpeg_info.path is not None
+    media_dir = tmp_path / "user_videos"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    clip_path = media_dir / "picker_smoke.mp4"
+
+    # Generate a 3.0s synthetic clip
+    gen = subprocess.run(
+        [
+            ffmpeg_info.path,
+            "-nostdin",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=3.0:size=320x240:rate=24",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert gen.returncode == 0, f"Synthetic clip generation failed: {gen.stderr}"
+    digest_before = hashlib.sha256(clip_path.read_bytes()).hexdigest()
+    mtime_before = clip_path.stat().st_mtime_ns
+
+    db_path = tmp_path / "picker.db"
+    cache_dir = tmp_path / ".cache"
+    app = create_app(cache_dir=cache_dir, db_path=db_path)
+    client = TestClient(app)
+
+    lib = client.post("/api/libraries", json={"name": "PickerSmoke", "folders": [str(media_dir)]}).json()
+    scan_resp = client.post(f"/api/libraries/{lib['id']}/scan")
+    assert scan_resp.status_code == 202
+    done = app.state.scan_manager.wait_for(lib["id"], timeout=15.0)
+    assert done.state == "completed"
+    assert done.added == 1
+
+    videos = client.get(f"/api/libraries/{lib['id']}/videos").json()
+    vid = videos[0]
+    initial_v = int(parse_qs(urlparse(vid["thumb_url"]).query)["v"][0])
+
+    # Extract 5 candidate frames via live ./bin/ffmpeg.exe
+    cand_resp = client.post(f"/api/libraries/{lib['id']}/videos/{vid['id']}/thumbnail/candidates")
+    assert cand_resp.status_code == 200, cand_resp.text
+    candidates = cand_resp.json()["candidates"]
+    assert len(candidates) == 5
+
+    timestamps = [c["timestamp"] for c in candidates]
+    assert timestamps == sorted(timestamps)
+    assert len(set(timestamps)) == 5
+
+    chosen = candidates[2]
+    chosen_bytes = client.get(chosen["url"]).content
+    assert chosen_bytes.startswith(b"\xff\xd8\xff")
+    assert len(chosen_bytes) > 500
+
+    # Override thumbnail with candidate 2 and verify cache-busting ?v= bump + JPEG content
+    sel_resp = client.post(
+        f"/api/libraries/{lib['id']}/videos/{vid['id']}/thumbnail/select",
+        json={"candidate_index": chosen["index"]},
+    )
+    assert sel_resp.status_code == 200, sel_resp.text
+    updated = sel_resp.json()
+    updated_v = int(parse_qs(urlparse(updated["thumb_url"]).query)["v"][0])
+    assert updated_v > initial_v
+
+    served = client.get(updated["thumb_url"])
+    assert served.status_code == 200
+    assert served.content == chosen_bytes
+
+    # Original video file remains strictly untouched
+    assert hashlib.sha256(clip_path.read_bytes()).hexdigest() == digest_before
+    assert clip_path.stat().st_mtime_ns == mtime_before

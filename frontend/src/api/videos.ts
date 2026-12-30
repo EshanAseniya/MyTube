@@ -2,11 +2,100 @@ import { apiRequest } from "./client";
 import type {
   ScanStartPayload,
   ScanStatus,
+  ThumbnailCandidatesResponse,
+  VideoFilterState,
   VideoItem,
+  VideoUpdatePayload,
 } from "../types/models";
 
-export function listVideos(libraryId: number): Promise<VideoItem[]> {
-  return apiRequest<VideoItem[]>(`/api/libraries/${libraryId}/videos`);
+export function listVideos(
+  libraryId: number,
+  filters?: Partial<VideoFilterState>
+): Promise<VideoItem[]> {
+  const params = new URLSearchParams();
+  if (filters) {
+    const trimmed = filters.q?.trim();
+    if (trimmed) {
+      params.set("q", trimmed);
+    }
+    if (filters.tagIds) {
+      for (const id of filters.tagIds) {
+        params.append("tag_ids", String(id));
+      }
+    }
+    if (filters.personIds) {
+      for (const id of filters.personIds) {
+        params.append("person_ids", String(id));
+      }
+    }
+    if (filters.matchMode) {
+      params.set("match_mode", filters.matchMode);
+    }
+    if (filters.channelId !== null && filters.channelId !== undefined) {
+      params.set("channel_id", String(filters.channelId));
+    }
+    if (filters.categoryId !== null && filters.categoryId !== undefined) {
+      params.set("category_id", String(filters.categoryId));
+    }
+    if (filters.watchStatus && filters.watchStatus !== "all") {
+      params.set("watch_status", filters.watchStatus);
+    }
+    if (filters.sort) {
+      params.set("sort", filters.sort);
+    }
+    if (
+      filters.sort === "random" &&
+      filters.randomSeed !== null &&
+      filters.randomSeed !== undefined
+    ) {
+      params.set("random_seed", String(filters.randomSeed));
+    }
+  }
+  const qs = params.toString();
+  const suffix = qs ? `?${qs}` : "";
+  return apiRequest<VideoItem[]>(`/api/libraries/${libraryId}/videos${suffix}`);
+}
+
+export function getVideo(libraryId: number, videoId: number): Promise<VideoItem> {
+  return apiRequest<VideoItem>(`/api/libraries/${libraryId}/videos/${videoId}`);
+}
+
+export function updateVideo(
+  libraryId: number,
+  videoId: number,
+  payload: VideoUpdatePayload
+): Promise<VideoItem> {
+  return apiRequest<VideoItem>(
+    `/api/libraries/${libraryId}/videos/${videoId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function extractThumbnailCandidates(
+  libraryId: number,
+  videoId: number
+): Promise<ThumbnailCandidatesResponse> {
+  return apiRequest<ThumbnailCandidatesResponse>(
+    `/api/libraries/${libraryId}/videos/${videoId}/thumbnail/candidates`,
+    { method: "POST" }
+  );
+}
+
+export function selectThumbnailCandidate(
+  libraryId: number,
+  videoId: number,
+  candidateIndex: number
+): Promise<VideoItem> {
+  return apiRequest<VideoItem>(
+    `/api/libraries/${libraryId}/videos/${videoId}/thumbnail/select`,
+    {
+      method: "POST",
+      body: JSON.stringify({ candidate_index: candidateIndex }),
+    }
+  );
 }
 
 export function startLibraryScan(
