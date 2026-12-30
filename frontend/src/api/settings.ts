@@ -1,12 +1,17 @@
 import { apiRequest } from "./client";
 import type {
   AppSettings,
+  EncoderStatus,
   SettingsResponse,
   WindowBoundsResponse,
 } from "../types/models";
 
 export function getSettings(): Promise<SettingsResponse> {
   return apiRequest<SettingsResponse>("/api/settings");
+}
+
+export function getEncoderStatus(): Promise<EncoderStatus> {
+  return apiRequest<EncoderStatus>("/api/settings/encoder");
 }
 
 export function patchSettings(

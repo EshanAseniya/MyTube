@@ -215,6 +215,13 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_get.json()["settings"]["app.remember_window_size"] is True
         assert r_get.json()["settings"]["app.window_width"] == 1280
         assert r_get.json()["settings"]["app.window_height"] == 800
+        assert r_get.json()["settings"]["media.hardware_accel"] == "auto"
+        assert r_get.json()["settings"]["media.preview_quality"] == "high"
+
+        r_enc = client.get("/api/settings/encoder")
+        assert r_enc.status_code == 200
+        assert "label" in r_enc.json()
+        assert r_enc.json()["mode"] == "auto"
 
         r_patch = client.patch(
             "/api/settings",
@@ -228,6 +235,8 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
                     "playback.default_click_action": "resume",
                     "player.window_width": 1280,
                     "player.window_height": 720,
+                    "media.hardware_accel": "cpu",
+                    "media.preview_quality": "ultra",
                 }
             },
         )
@@ -241,10 +250,16 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert updated["playback.default_click_action"] == "resume"
         assert updated["player.window_width"] == 1280
         assert updated["player.window_height"] == 720
+        assert updated["media.hardware_accel"] == "cpu"
+        assert updated["media.preview_quality"] == "ultra"
 
         # Invalid patches must fail atomically (422) with zero partial writes.
         invalid_cases = [
             {"unknown.key": True},
+            {"media.hardware_accel": "nvenc"},
+            {"media.hardware_accel": True},
+            {"media.preview_quality": "4k"},
+            {"media.preview_quality": 720},
             {"appearance.font_scale": True},
             {"appearance.font_scale": 80},
             {"appearance.font_scale": 135},

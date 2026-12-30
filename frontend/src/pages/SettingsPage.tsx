@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { SETTINGS_SECTIONS } from "../components/settings/registry";
 import { useSettings } from "../hooks/useSettings";
-import type { HealthResponse } from "../types/models";
+import type { HealthResponse, Library } from "../types/models";
 import "./SettingsPage.css";
 
 interface SettingsPageProps {
   health: HealthResponse | null;
+  libraries?: Library[];
 }
 
-export function SettingsPage({ health }: SettingsPageProps) {
+export function SettingsPage({ health, libraries }: SettingsPageProps) {
   const { error, clearError } = useSettings();
   const [activeId, setActiveId] = useState<string>(SETTINGS_SECTIONS[0].id);
 
@@ -63,7 +64,7 @@ export function SettingsPage({ health }: SettingsPageProps) {
             <h3 className="settings-panel__title">{activeSection.title}</h3>
             <p className="settings-panel__desc">{activeSection.description}</p>
           </div>
-          <SectionComponent health={health} />
+          <SectionComponent health={health} libraries={libraries} />
         </div>
       </div>
     </section>

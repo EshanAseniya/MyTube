@@ -121,6 +121,20 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         value_type="bool",
         description="Enable double-click to pause/play in mpv via managed input.conf.",
     ),
+    "media.hardware_accel": SettingSpec(
+        key="media.hardware_accel",
+        default="auto",
+        value_type="enum",
+        choices=("auto", "cpu"),
+        description="Hardware acceleration mode for thumbnail and hover preview encoding.",
+    ),
+    "media.preview_quality": SettingSpec(
+        key="media.preview_quality",
+        default="high",
+        value_type="enum",
+        choices=("standard", "high", "ultra"),
+        description="Resolution, frame rate, and bitrate cap preset for H.264 MP4 hover previews.",
+    ),
 }
 
 

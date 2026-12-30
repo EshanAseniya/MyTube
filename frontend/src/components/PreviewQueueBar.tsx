@@ -6,6 +6,7 @@ interface PreviewQueueBarProps {
   busy?: boolean;
   actionError?: string | null;
   onStart: () => void;
+  onRegenerate?: () => void;
   onPause: () => void;
   onResume: () => void;
   onCancel: () => void;
@@ -16,6 +17,7 @@ export function PreviewQueueBar({
   busy = false,
   actionError = null,
   onStart,
+  onRegenerate,
   onPause,
   onResume,
   onCancel,
@@ -121,23 +123,43 @@ export function PreviewQueueBar({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              className="btn btn--secondary btn--sm"
-              onClick={onStart}
-              disabled={busy || !canStart}
-              title={
-                total === 0
-                  ? "Scan videos before generating hover previews"
-                  : !canStart
-                    ? "All hover previews are already generated"
-                    : "Generate muted WebM hover previews in the background"
-              }
-            >
-              {failed > 0 && ready >= total
-                ? "Retry Previews"
-                : "Generate Previews"}
-            </button>
+            <>
+              {canStart && (
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={onStart}
+                  disabled={busy}
+                  title="Generate muted H.264 MP4 hover previews in the background"
+                >
+                  {failed > 0 && ready >= total
+                    ? "Retry Previews"
+                    : "Generate Previews"}
+                </button>
+              )}
+              {!canStart && total === 0 && (
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={onStart}
+                  disabled
+                  title="Scan videos before generating hover previews"
+                >
+                  Generate Previews
+                </button>
+              )}
+              {onRegenerate && total > 0 && ready > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={onRegenerate}
+                  disabled={busy}
+                  title="Re-encode all hover previews as H.264 MP4 using current quality settings"
+                >
+                  Regenerate Previews
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

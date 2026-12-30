@@ -1,12 +1,14 @@
 import type { ComponentType } from "react";
-import type { HealthResponse } from "../../types/models";
+import type { HealthResponse, Library } from "../../types/models";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
+import { MediaSettingsSection } from "./MediaSettingsSection";
 import { PlaybackSettingsSection } from "./PlaybackSettingsSection";
 import { PlayerSettingsSection } from "./PlayerSettingsSection";
 
 export interface SettingsSectionProps {
   health: HealthResponse | null;
+  libraries?: Library[];
 }
 
 export interface SettingsSectionDefinition {
@@ -28,6 +30,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
     title: "Appearance",
     description: "Theme, text size, video grid columns, and sidebar layout.",
     component: AppearanceSettingsSection,
+  },
+  {
+    id: "media",
+    title: "Media / Previews",
+    description:
+      "Hardware acceleration, H.264 hover preview quality, and regeneration.",
+    component: MediaSettingsSection,
   },
   {
     id: "playback",

@@ -272,6 +272,19 @@ export interface ClearHistoryResponse {
 }
 
 export type DefaultClickAction = "from_start" | "resume";
+export type HardwareAccelMode = "auto" | "cpu";
+export type PreviewQuality = "standard" | "high" | "ultra";
+
+export interface EncoderStatus {
+  available: boolean;
+  codec: string | null;
+  label: string;
+  is_hardware: boolean;
+  hwaccel: string | null;
+  mode: HardwareAccelMode;
+  active_codec: string | null;
+  active_label: string;
+}
 
 export interface AppSettings {
   "appearance.theme": "dark" | "light";
@@ -286,6 +299,8 @@ export interface AppSettings {
   "player.window_width": number;
   "player.window_height": number;
   "player.double_click_pause": boolean;
+  "media.hardware_accel": HardwareAccelMode;
+  "media.preview_quality": PreviewQuality;
 }
 
 export interface WindowBoundsResponse {

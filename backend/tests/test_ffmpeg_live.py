@@ -216,7 +216,7 @@ def test_live_five_frame_candidates_and_thumbnail_override(tmp_path: Path) -> No
     assert clip_path.stat().st_mtime_ns == mtime_before
 
 
-def test_live_webm_preview_generation_stitched_and_short(tmp_path: Path) -> None:
+def test_live_mp4_preview_generation_stitched_and_short(tmp_path: Path) -> None:
     ffmpeg_info = resolve_binary("ffmpeg")
     ffprobe_info = resolve_binary("ffprobe")
     if not (ffmpeg_info.available and ffprobe_info.available):
@@ -264,31 +264,41 @@ def test_live_webm_preview_generation_stitched_and_short(tmp_path: Path) -> None
     short_mtime = short_clip.stat().st_mtime_ns
 
     processor = FFmpegMediaProcessor()
+    detected = processor.detect_encoder()
+    assert detected is not None
+    assert detected.codec in {"h264_nvenc", "h264_amf", "h264_qsv", "libx264"}
 
-    long_out = tmp_path / ".cache" / "1" / "previews" / "long.webm"
-    long_res = processor.generate_preview(long_clip, long_out, duration=8.0)
+    long_out = tmp_path / ".cache" / "1" / "previews" / "long.mp4"
+    long_res = processor.generate_preview(
+        long_clip, long_out, duration=8.0, preview_quality="high"
+    )
     assert long_res.ok is True, long_res.error_message
     assert long_out.is_file()
     long_bytes = long_out.read_bytes()
     assert len(long_bytes) > 1000
-    assert long_bytes.startswith(b"\x1a\x45\xdf\xa3")
+    assert b"ftyp" in long_bytes[:32]
 
     long_probe = processor.probe(long_out)
     assert long_probe.ok is True
+    assert long_probe.video_codec == "h264"
     assert long_probe.audio_codec is None
+    # Source is 320px wide, so min(640, iw) must not upscale it.
     assert long_probe.width == 320
     assert long_probe.duration is not None and 4.0 <= long_probe.duration <= 6.0
 
-    short_out = tmp_path / ".cache" / "1" / "previews" / "short.webm"
-    short_res = processor.generate_preview(short_clip, short_out, duration=1.0)
+    short_out = tmp_path / ".cache" / "1" / "previews" / "short.mp4"
+    short_res = processor.generate_preview(
+        short_clip, short_out, duration=1.0, preview_quality="standard"
+    )
     assert short_res.ok is True, short_res.error_message
     assert short_out.is_file()
     short_bytes = short_out.read_bytes()
     assert len(short_bytes) > 500
-    assert short_bytes.startswith(b"\x1a\x45\xdf\xa3")
+    assert b"ftyp" in short_bytes[:32]
 
     short_probe = processor.probe(short_out)
     assert short_probe.ok is True
+    assert short_probe.video_codec == "h264"
     assert short_probe.audio_codec is None
 
     # Strictly read-only: source files untouched

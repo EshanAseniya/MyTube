@@ -669,6 +669,12 @@ export function LibraryView({
             "Failed to start hover preview generation"
           )
         }
+        onRegenerate={() =>
+          void handlePreviewAction(
+            () => startPreviewQueue(library.id, { force: true }),
+            "Failed to regenerate hover previews"
+          )
+        }
         onPause={() =>
           void handlePreviewAction(
             () => pausePreviewQueue(library.id),

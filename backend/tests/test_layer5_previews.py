@@ -16,10 +16,18 @@ from backend.db.videos_repo import (
     set_videos_missing_flag,
 )
 from backend.media.ffmpeg_processor import (
+    CPU_ENCODER,
+    PREVIEW_QUALITY_PRESETS,
     FFmpegMediaProcessor,
     _build_preview_segment_timestamps,
+    _build_single_preview_cmd,
+    _build_stitched_preview_cmd,
+    _build_thumbnail_cmd,
+    build_video_encoder_args,
+    probe_h264_encoder,
 )
 from backend.media.interfaces import (
+    EncoderInfo,
     PreviewResult,
     ProbeResult,
     ThumbnailCandidatesResult,
@@ -276,6 +284,313 @@ def test_preview_queue_lifecycle_skips_isolation_and_cache_busting(
         assert restart_proc.calls == ["broken.mp4"]
     finally:
         restarted.shutdown()
+
+
+def test_encoder_probe_order_and_caching(tmp_path: Path, monkeypatch) -> None:
+    # 1. Prefers NVENC when available
+    seen: list[str] = []
+
+    def _run_nvenc(cmd: list[str], **_kwargs):
+        codec = cmd[cmd.index("-c:v") + 1]
+        seen.append(codec)
+        return type("Proc", (), {"returncode": 0 if codec == "h264_nvenc" else 1})()
+
+    enc = probe_h264_encoder("ffmpeg.exe", run_fn=_run_nvenc)
+    assert enc.codec == "h264_nvenc"
+    assert enc.is_hardware is True
+    assert seen == ["h264_nvenc"]
+
+    # 2. Falls through NVENC -> AMF
+    seen.clear()
+
+    def _run_amf(cmd: list[str], **_kwargs):
+        codec = cmd[cmd.index("-c:v") + 1]
+        seen.append(codec)
+        return type("Proc", (), {"returncode": 0 if codec == "h264_amf" else 1})()
+
+    enc_amf = probe_h264_encoder("ffmpeg.exe", run_fn=_run_amf)
+    assert enc_amf.codec == "h264_amf"
+    assert enc_amf.label == "AMD AMF (h264_amf)"
+    assert seen == ["h264_nvenc", "h264_amf"]
+
+    # 3. Falls through NVENC -> AMF -> QSV -> CPU
+    seen.clear()
+
+    def _run_qsv(cmd: list[str], **_kwargs):
+        codec = cmd[cmd.index("-c:v") + 1]
+        seen.append(codec)
+        return type("Proc", (), {"returncode": 0 if codec == "h264_qsv" else 1})()
+
+    enc_qsv = probe_h264_encoder("ffmpeg.exe", run_fn=_run_qsv)
+    assert enc_qsv.codec == "h264_qsv"
+    assert seen == ["h264_nvenc", "h264_amf", "h264_qsv"]
+
+    seen.clear()
+
+    def _run_none(cmd: list[str], **_kwargs):
+        codec = cmd[cmd.index("-c:v") + 1]
+        seen.append(codec)
+        return type("Proc", (), {"returncode": 1})()
+
+    enc_cpu = probe_h264_encoder("ffmpeg.exe", run_fn=_run_none)
+    assert enc_cpu == CPU_ENCODER
+    assert enc_cpu.is_hardware is False
+    assert seen == ["h264_nvenc", "h264_amf", "h264_qsv"]
+
+    # 4. detect_encoder() caches per ffmpeg path
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "ffmpeg.exe").write_bytes(b"placeholder")
+    probe_calls = 0
+
+    def _fake_probe(_ffmpeg_path: str) -> EncoderInfo:
+        nonlocal probe_calls
+        probe_calls += 1
+        return EncoderInfo(
+            codec="h264_amf",
+            label="AMD AMF (h264_amf)",
+            is_hardware=True,
+            hwaccel="d3d11va",
+        )
+
+    monkeypatch.setattr(
+        "backend.media.ffmpeg_processor.probe_h264_encoder",
+        _fake_probe,
+    )
+    proc = FFmpegMediaProcessor(bin_dir=fake_bin)
+    first = proc.detect_encoder()
+    second = proc.detect_encoder()
+    assert first == second
+    assert probe_calls == 1
+    assert proc.detect_encoder(force_refresh=True) == first
+    assert probe_calls == 2
+
+
+def test_encoder_specific_flag_builders_and_mp4_commands() -> None:
+    standard = PREVIEW_QUALITY_PRESETS["standard"]
+    high = PREVIEW_QUALITY_PRESETS["high"]
+    ultra = PREVIEW_QUALITY_PRESETS["ultra"]
+
+    assert (standard.width, standard.fps, standard.bitrate, standard.maxrate) == (
+        480,
+        12,
+        "350k",
+        "500k",
+    )
+    assert (high.width, high.fps, high.bitrate, high.maxrate) == (
+        640,
+        15,
+        "500k",
+        "750k",
+    )
+    assert (ultra.width, ultra.fps, ultra.bitrate, ultra.maxrate) == (
+        720,
+        18,
+        "750k",
+        "1100k",
+    )
+
+    amf_args = build_video_encoder_args("h264_amf", high)
+    assert "-c:v" in amf_args and "h264_amf" in amf_args
+    assert "-rc" in amf_args and "vbr_peak" in amf_args
+    assert "-cq" not in amf_args
+    assert "-maxrate" in amf_args and "750k" in amf_args
+
+    nvenc_args = build_video_encoder_args("h264_nvenc", high)
+    assert "h264_nvenc" in nvenc_args
+    assert "-rc" in nvenc_args and "vbr" in nvenc_args
+    assert "-cq" in nvenc_args
+
+    qsv_args = build_video_encoder_args("h264_qsv", high)
+    assert "h264_qsv" in qsv_args
+    assert "-b:v" in qsv_args and "500k" in qsv_args
+    assert "-cq" not in qsv_args
+
+    cpu_args = build_video_encoder_args("libx264", high)
+    assert "libx264" in cpu_args
+    assert "-crf" in cpu_args
+    assert "-maxrate" in cpu_args and "750k" in cpu_args
+
+    stitched = _build_stitched_preview_cmd(
+        "ffmpeg.exe",
+        Path("in.mkv"),
+        Path("out.tmp.mp4"),
+        [10.0, 20.0],
+        codec="h264_amf",
+        hwaccel="d3d11va",
+        preset=high,
+    )
+    assert stitched.count("-hwaccel") == 2
+    assert "-an" in stitched
+    assert "-pix_fmt" in stitched and "yuv420p" in stitched
+    assert "-movflags" in stitched and "+faststart" in stitched
+    assert "-f" in stitched and "mp4" in stitched
+    assert "min(640,trunc(iw/2)*2)" in " ".join(stitched)
+
+    single = _build_single_preview_cmd(
+        "ffmpeg.exe",
+        Path("in.mkv"),
+        Path("out.tmp.mp4"),
+        codec="libx264",
+        hwaccel=None,
+        preset=standard,
+    )
+    assert "-hwaccel" not in single
+    assert "-movflags" in single and "+faststart" in single
+    assert "min(480,trunc(iw/2)*2)" in " ".join(single)
+
+    thumb_gpu = _build_thumbnail_cmd(
+        "ffmpeg.exe", Path("in.mkv"), Path("t.tmp.jpg"), 2.0, hwaccel="d3d11va"
+    )
+    assert "-hwaccel" in thumb_gpu and "d3d11va" in thumb_gpu
+    thumb_cpu = _build_thumbnail_cmd(
+        "ffmpeg.exe", Path("in.mkv"), Path("t.tmp.jpg"), 2.0, hwaccel=None
+    )
+    assert "-hwaccel" not in thumb_cpu
+
+
+def test_per_file_gpu_to_cpu_fallback_for_preview_and_thumbnail(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "ffmpeg.exe").write_bytes(b"placeholder")
+    sample = tmp_path / "10bit.mkv"
+    sample.write_bytes(b"video-bytes")
+
+    monkeypatch.setattr(
+        "backend.media.ffmpeg_processor.probe_h264_encoder",
+        lambda _p: EncoderInfo(
+            codec="h264_amf",
+            label="AMD AMF (h264_amf)",
+            is_hardware=True,
+            hwaccel="d3d11va",
+        ),
+    )
+
+    proc = FFmpegMediaProcessor(bin_dir=fake_bin)
+    attempts: list[tuple[str, str | None]] = []
+
+    def _fake_run_preview(
+        _ffmpeg_path: str,
+        _file_path: Path,
+        temp_path: Path,
+        _timestamps: list[float],
+        _resolved_duration: float | None,
+        *,
+        codec: str,
+        hwaccel: str | None,
+        preset,
+        cancel_event,
+    ):
+        attempts.append((codec, hwaccel))
+        if codec == "h264_amf":
+            return False, 5.0, "preview_failed", "unsupported 10-bit pixel format"
+        temp_path.write_bytes(b"FAKE_MP4")
+        return True, 5.0, None, None
+
+    monkeypatch.setattr(proc, "_run_preview_with_encoder", _fake_run_preview)
+
+    out_mp4 = tmp_path / "out.mp4"
+    res = proc.generate_preview(sample, out_mp4, duration=30.0)
+    assert res.ok is True
+    assert res.encoder == "libx264"
+    assert res.used_fallback is True
+    assert out_mp4.read_bytes() == b"FAKE_MP4"
+    assert attempts == [("h264_amf", "d3d11va"), ("libx264", None)]
+
+    # CPU mode skips GPU attempt entirely
+    attempts.clear()
+    res_cpu = proc.generate_preview(
+        sample, tmp_path / "out_cpu.mp4", duration=30.0, hardware_accel="cpu"
+    )
+    assert res_cpu.ok is True
+    assert res_cpu.used_fallback is False
+    assert attempts == [("libx264", None)]
+
+    # Thumbnail GPU decode failure retries on CPU decode
+    thumb_cmds: list[list[str]] = []
+
+    def _fake_thumb_run(cmd: list[str], temp_path: Path):
+        thumb_cmds.append(cmd)
+        if "-hwaccel" in cmd:
+            return False, "thumb_failed", "hwaccel decode error"
+        temp_path.write_bytes(b"\xff\xd8\xffJPEG")
+        return True, None, None
+
+    monkeypatch.setattr(proc, "_run_thumb_command", _fake_thumb_run)
+    thumb_out = tmp_path / "thumb.jpg"
+    tres = proc.generate_thumbnail(sample, thumb_out, duration=30.0)
+    assert tres.ok is True
+    assert thumb_out.read_bytes() == b"\xff\xd8\xffJPEG"
+    assert len(thumb_cmds) == 2
+    assert "-hwaccel" in thumb_cmds[0]
+    assert "-hwaccel" not in thumb_cmds[1]
+
+
+def test_force_regeneration_replaces_webm_with_mp4_and_cleans_old_file(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "mytube.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    lib = create_library(db_path, name="Legacy", folders=[str(tmp_path / "media")])
+    v_ok = _seed_video(db_path, lib.id, tmp_path / "media", "upgrade_me.mp4")
+    v_fail = _seed_video(db_path, lib.id, tmp_path / "media", "keep_old.mp4")
+
+    for vid in (v_ok, v_fail):
+        old_webm = cache_dir / str(lib.id) / "previews" / f"{vid}.webm"
+        old_webm.parent.mkdir(parents=True, exist_ok=True)
+        old_webm.write_bytes(b"\x1a\x45\xdf\xa3OLDWEBM")
+        set_video_preview_ready(
+            db_path,
+            library_id=lib.id,
+            video_id=vid,
+            preview_path=f"{lib.id}/previews/{vid}.webm",
+        )
+
+    before_ok = get_video(db_path, lib.id, v_ok)
+    assert before_ok is not None
+    old_version = before_ok.preview_version
+
+    # Without force=True, existing valid .webm files are preserved and skipped.
+    skip_proc = FakePreviewProcessor()
+    queue_skip = PreviewQueueManager(
+        db_path=db_path, cache_dir=cache_dir, processor=skip_proc
+    )
+    try:
+        queue_skip.enqueue_library(lib.id, force=False)
+        assert queue_skip.wait_for_idle(lib.id, timeout=5.0)
+        assert skip_proc.calls == []
+        assert queue_skip.get_status(lib.id).skipped == 2
+    finally:
+        queue_skip.shutdown()
+
+    # With force=True, v_ok migrates to .mp4 and deletes old .webm;
+    # v_fail keeps its old .webm intact because regeneration failed.
+    regen_proc = FakePreviewProcessor(fail_names={"keep_old.mp4"})
+    app = create_app(db_path=db_path, cache_dir=cache_dir, media_processor=regen_proc)
+    with TestClient(app) as client:
+        resp = client.post(
+            f"/api/libraries/{lib.id}/previews/start",
+            json={"force": True},
+        )
+        assert resp.status_code == 202
+        assert app.state.preview_queue.wait_for_idle(lib.id, timeout=5.0)
+
+        after_ok = get_video(db_path, lib.id, v_ok)
+        assert after_ok is not None
+        assert after_ok.preview_path == f"{lib.id}/previews/{v_ok}.mp4"
+        assert after_ok.preview_version > old_version
+        assert (cache_dir / f"{lib.id}/previews/{v_ok}.mp4").is_file()
+        assert not (cache_dir / f"{lib.id}/previews/{v_ok}.webm").exists()
+
+        after_fail = get_video(db_path, lib.id, v_fail)
+        assert after_fail is not None
+        assert after_fail.preview_status == "failed"
+        assert (cache_dir / f"{lib.id}/previews/{v_fail}.webm").is_file()
 
 
 def test_preview_queue_pause_resume_and_cancel(tmp_path: Path) -> None:

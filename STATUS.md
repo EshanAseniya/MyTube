@@ -1,23 +1,29 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs
-- **Next Layer:** None (all planned layers 0–8 and UI/launcher polish passes implemented and verified)
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews
+- **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
-- `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
+- `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip H.264 `.mp4` hover preview smoke test **passed** (auto-detected `AMD AMF (h264_amf)` + `d3d11va` decode, `fallback=False`)
 - `./bin/ffprobe.exe`: present (110.4 MB) — detected by `/api/health`, live probe smoke test **passed** (Layer 2)
 - `./bin/mpv/mpv.exe`: present (126.6 MB, helper files intact in `./bin/mpv/`) — detected by `/api/health`, live 2-window concurrent named-pipe IPC, `--start=` resume & natural EOF watched-promotion smoke tests **passed** (Layer 6)
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **63 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **68 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## GPU-Accelerated H.264 MP4 Hover Previews Note
+- **Auto-detected encoder probing & CPU fallback (`backend/media/interfaces.py`, `backend/media/ffmpeg_processor.py`):** Added `EncoderInfo`, `probe_h264_encoder` (cached 1-frame null-encode probe in order `h264_nvenc` → `h264_amf` → `h264_qsv` → `libx264`), `build_video_encoder_args` (encoder-specific rate control: `-rc vbr_peak` for AMF without `-cq`, `-rc vbr -cq` for NVENC, `-preset fast` + bitrate caps for QSV, `-crf` + maxrate/bufsize for `libx264`), and `-hwaccel d3d11va` (Windows) / `auto` decoding for both thumbnails and hover previews. Per-file failures under GPU decode/encode retry automatically on CPU (`libx264`) without stalling the queue. Kept `BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW` on Windows `ffmpeg`/`ffprobe` subprocesses.
+- **Storage-capped H.264 `.mp4` previews & `.webm` backward compatibility (`backend/media/ffmpeg_processor.py`, `backend/media/preview_queue.py`):** New muted hover previews encode as H.264 `.mp4` (`-an -pix_fmt yuv420p -movflags +faststart`, even dimensions via `scale='min(W,trunc(iw/2)*2)':-2`) with three presets: `standard` (`480px`, `12fps`, `350k`/`500k`), `high` default (`640px`, `15fps`, `500k`/`750k`), and `ultra` (`720px`, `18fps`, `750k`/`1100k`). `PreviewQueueManager` preserves and skips existing valid `.webm` `preview_path` entries on normal runs, and on `force=True` regeneration writes `.mp4`, bumps `preview_version`, and deletes old `.webm` files only after replacement succeeds.
+- **Settings, encoder readout & Regenerate Previews controls (`backend/db/settings_repo.py`, `backend/api/routes_settings.py`, `backend/app.py`, `frontend/src/components/settings/MediaSettingsSection.tsx`, `PreviewQueueBar.tsx`):** Registered `media.hardware_accel` (`auto` | `cpu`) and `media.preview_quality` (`standard` | `high` | `ultra`) in `SETTINGS_REGISTRY`, wired live providers into `FFmpegMediaProcessor`, added `GET /api/settings/encoder`, added the `Media / Previews` Settings section (read-only detected encoder readout + toggles + library Regenerate Previews control), and added **Regenerate Previews** (`force: true`) to `PreviewQueueBar`.
+- **Verification:** Added tests in `test_layer5_previews.py` (probe order/caching, encoder flag builders, GPU→CPU fallback for previews & thumbnails, `.webm`→`.mp4` `force` regeneration & cleanup), `test_layer8_ux_settings_mpv.py` (`media.*` defaults/validation & `/api/settings/encoder`), and updated `test_ffmpeg_live.py` for live H.264 `.mp4` output. Verified live on this machine: `AMD AMF (h264_amf)` + `d3d11va` produced a 5.0s `640×360` H.264 `.mp4` (87 KB, `fallback=False`) with zero source-file changes.
 
 ## Server Log Timestamps Note
 - Updated `backend/server.py` with `build_log_config()` (deep copy of `uvicorn.config.LOGGING_CONFIG`) to prepend `YYYY-MM-DD HH:MM:SS` (`LOG_DATEFMT`) to both `default` and `access` log lines written to `mytube-server.log`, with `use_colors: False`.

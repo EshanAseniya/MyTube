@@ -27,6 +27,7 @@ from backend.config import (
     get_db_path,
 )
 from backend.db.schema import init_db
+from backend.db.settings_repo import get_setting
 from backend.media.ffmpeg_processor import FFmpegMediaProcessor
 from backend.media.interfaces import MediaProcessor
 from backend.media.preview_queue import PreviewQueueManager
@@ -78,7 +79,15 @@ def create_app(
     processor = (
         media_processor
         if media_processor is not None
-        else FFmpegMediaProcessor(bin_dir=bin_dir)
+        else FFmpegMediaProcessor(
+            bin_dir=bin_dir,
+            hardware_accel_provider=lambda: str(
+                get_setting(resolved_db, "media.hardware_accel")
+            ),
+            preview_quality_provider=lambda: str(
+                get_setting(resolved_db, "media.preview_quality")
+            ),
+        )
     )
     scan_manager = ScanManager(
         db_path=resolved_db,
@@ -155,8 +164,15 @@ def create_app(
         return ShutdownResponse(app_name=APP_NAME, status="shutting_down")
 
     app.include_router(build_libraries_router(resolved_db))
+    encoder_status_provider = getattr(processor, "get_encoder_status", None)
     app.include_router(
-        build_settings_router(resolved_db, loopback_hosts=_LOOPBACK_HOSTS)
+        build_settings_router(
+            resolved_db,
+            loopback_hosts=_LOOPBACK_HOSTS,
+            encoder_status_provider=(
+                encoder_status_provider if callable(encoder_status_provider) else None
+            ),
+        )
     )
     app.include_router(
         build_system_router(

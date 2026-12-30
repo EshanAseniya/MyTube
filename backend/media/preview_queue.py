@@ -55,6 +55,7 @@ class _PreviewJob:
     file_path: str
     duration: float | None
     preview_status: str
+    old_preview_path: str | None = None
     force: bool = False
 
 
@@ -144,10 +145,73 @@ class PreviewQueueManager:
             thread.start()
 
     def _preview_rel_path(self, library_id: int, video_id: int) -> str:
-        return f"{library_id}/previews/{video_id}.webm"
+        return f"{library_id}/previews/{video_id}.mp4"
 
     def _preview_abs_path(self, library_id: int, video_id: int) -> Path:
+        return self._cache_dir / str(library_id) / "previews" / f"{video_id}.mp4"
+
+    def _legacy_webm_rel_path(self, library_id: int, video_id: int) -> str:
+        return f"{library_id}/previews/{video_id}.webm"
+
+    def _legacy_webm_abs_path(self, library_id: int, video_id: int) -> Path:
         return self._cache_dir / str(library_id) / "previews" / f"{video_id}.webm"
+
+    def _safe_cache_abs_path(self, rel_path: str) -> Path | None:
+        try:
+            resolved_cache = self._cache_dir.resolve()
+            candidate = (self._cache_dir / rel_path).resolve()
+            candidate.relative_to(resolved_cache)
+            return candidate
+        except (OSError, ValueError):
+            return None
+
+    def _find_existing_preview_rel_path(
+        self,
+        library_id: int,
+        video_id: int,
+        db_preview_path: str | None,
+    ) -> str | None:
+        mp4_rel = self._preview_rel_path(library_id, video_id)
+        if _is_valid_preview_file(self._preview_abs_path(library_id, video_id)):
+            return mp4_rel
+
+        if db_preview_path:
+            existing_abs = self._safe_cache_abs_path(db_preview_path)
+            if existing_abs is not None and _is_valid_preview_file(existing_abs):
+                return db_preview_path
+
+        webm_rel = self._legacy_webm_rel_path(library_id, video_id)
+        if _is_valid_preview_file(self._legacy_webm_abs_path(library_id, video_id)):
+            return webm_rel
+
+        return None
+
+    def _cleanup_old_preview(
+        self,
+        library_id: int,
+        video_id: int,
+        previous_rel_path: str | None,
+        new_rel_path: str,
+    ) -> None:
+        new_abs = self._safe_cache_abs_path(new_rel_path)
+        candidates: set[Path] = set()
+
+        legacy_webm = self._legacy_webm_abs_path(library_id, video_id)
+        safe_legacy = self._safe_cache_abs_path(self._legacy_webm_rel_path(library_id, video_id))
+        if safe_legacy is not None and safe_legacy != new_abs:
+            candidates.add(legacy_webm)
+
+        if previous_rel_path and previous_rel_path != new_rel_path:
+            prev_abs = self._safe_cache_abs_path(previous_rel_path)
+            if prev_abs is not None and prev_abs != new_abs:
+                candidates.add(prev_abs)
+
+        for old_path in candidates:
+            try:
+                if old_path.is_file():
+                    old_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _build_status_snapshot(
         self,
@@ -218,17 +282,20 @@ class PreviewQueueManager:
         to_queue: list[_PreviewJob] = []
 
         for item in candidates:
-            out_path = self._preview_abs_path(library_id, item.id)
-            if not force and _is_valid_preview_file(out_path):
-                if item.preview_status != "ready" or not item.preview_path:
-                    set_video_preview_ready(
-                        self._db_path,
-                        library_id=library_id,
-                        video_id=item.id,
-                        preview_path=self._preview_rel_path(library_id, item.id),
-                    )
-                skipped_now += 1
-                continue
+            if not force:
+                existing_rel = self._find_existing_preview_rel_path(
+                    library_id, item.id, item.preview_path
+                )
+                if existing_rel is not None:
+                    if item.preview_status != "ready" or item.preview_path != existing_rel:
+                        set_video_preview_ready(
+                            self._db_path,
+                            library_id=library_id,
+                            video_id=item.id,
+                            preview_path=existing_rel,
+                        )
+                    skipped_now += 1
+                    continue
             to_queue.append(
                 _PreviewJob(
                     library_id=library_id,
@@ -236,6 +303,7 @@ class PreviewQueueManager:
                     file_path=item.file_path,
                     duration=item.duration,
                     preview_status=item.preview_status,
+                    old_preview_path=item.preview_path,
                     force=force,
                 )
             )
@@ -435,12 +503,19 @@ class PreviewQueueManager:
         binary_missing_msg: str | None = None
 
         try:
-            if not job.force and _is_valid_preview_file(out_path):
+            existing_rel = (
+                None
+                if job.force
+                else self._find_existing_preview_rel_path(
+                    job.library_id, job.video_id, job.old_preview_path
+                )
+            )
+            if existing_rel is not None:
                 set_video_preview_ready(
                     self._db_path,
                     library_id=job.library_id,
                     video_id=job.video_id,
-                    preview_path=rel_path,
+                    preview_path=existing_rel,
                 )
                 outcome_kind = "skipped"
             elif not file_path.is_file():
@@ -459,6 +534,12 @@ class PreviewQueueManager:
                         library_id=job.library_id,
                         video_id=job.video_id,
                         preview_path=rel_path,
+                    )
+                    self._cleanup_old_preview(
+                        job.library_id,
+                        job.video_id,
+                        job.old_preview_path,
+                        rel_path,
                     )
                     outcome_kind = "completed"
                 elif result.error_code == "cancelled":

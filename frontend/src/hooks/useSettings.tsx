@@ -34,6 +34,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   "player.window_width": 960,
   "player.window_height": 540,
   "player.double_click_pause": true,
+  "media.hardware_accel": "auto",
+  "media.preview_quality": "high",
 };
 
 function clampFontScale(value: number): number {

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +42,21 @@ class WindowBoundsResponse(BaseModel):
     settings: dict[str, Any]
 
 
+class EncoderStatusResponse(BaseModel):
+    available: bool
+    codec: str | None
+    label: str
+    is_hardware: bool
+    hwaccel: str | None
+    mode: str
+    active_codec: str | None
+    active_label: str
+
+
 def build_settings_router(
     db_path: Path,
     loopback_hosts: Collection[str] = _DEFAULT_LOOPBACK_HOSTS,
+    encoder_status_provider: Callable[[], dict[str, Any]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -54,6 +66,23 @@ def build_settings_router(
             settings=get_all_settings(db_path),
             defaults=get_default_settings(),
         )
+
+    @router.get("/encoder", response_model=EncoderStatusResponse)
+    def api_get_encoder_status() -> EncoderStatusResponse:
+        mode = str(get_setting(db_path, "media.hardware_accel"))
+        if encoder_status_provider is None:
+            return EncoderStatusResponse(
+                available=False,
+                codec=None,
+                label="Unknown",
+                is_hardware=False,
+                hwaccel=None,
+                mode=mode,
+                active_codec=None,
+                active_label="Unknown",
+            )
+        info = encoder_status_provider()
+        return EncoderStatusResponse(**info)
 
     @router.patch("", response_model=SettingsResponse)
     def api_patch_settings(payload: SettingsPatchIn) -> SettingsResponse:

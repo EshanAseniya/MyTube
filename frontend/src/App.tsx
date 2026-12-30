@@ -191,7 +191,7 @@ export function App() {
 
         {activeView === "settings" ? (
           <main className="app-scroll-page">
-            <SettingsPage health={health} />
+            <SettingsPage health={health} libraries={libraries} />
           </main>
         ) : activeView === "library" && selectedLibrary ? (
           <LibraryView

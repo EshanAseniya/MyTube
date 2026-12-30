@@ -42,10 +42,20 @@ class ThumbnailCandidatesResult:
 
 
 @dataclass(frozen=True)
+class EncoderInfo:
+    codec: str
+    label: str
+    is_hardware: bool
+    hwaccel: str | None = None
+
+
+@dataclass(frozen=True)
 class PreviewResult:
     ok: bool
     output_path: Path | None = None
     duration: float | None = None
+    encoder: str | None = None
+    used_fallback: bool = False
     error_code: str | None = None
     error_message: str | None = None
 
@@ -84,5 +94,5 @@ class MediaProcessor(Protocol):
         duration: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> PreviewResult:
-        """Generate a muted stitched WebM hover preview into output_path."""
+        """Generate a muted stitched hover preview into output_path."""
         ...
