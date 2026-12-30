@@ -34,6 +34,14 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         choices=("dark", "light"),
         description="Active UI color theme.",
     ),
+    "appearance.font_scale": SettingSpec(
+        key="appearance.font_scale",
+        default=100,
+        value_type="int",
+        min_value=85,
+        max_value=130,
+        description="Global UI font scale percentage (85 to 130).",
+    ),
     "appearance.grid_columns": SettingSpec(
         key="appearance.grid_columns",
         default=4,

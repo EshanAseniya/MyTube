@@ -17,9 +17,13 @@ import type { AppSettings } from "../types/models";
 
 const GRID_COLUMNS_STORAGE_KEY = "mytube.gridColumns";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "mytube.sidebarCollapsed";
+const FONT_SCALE_STORAGE_KEY = "mytube.fontScale";
+const FONT_SCALE_MIN = 85;
+const FONT_SCALE_MAX = 130;
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   "appearance.theme": "dark",
+  "appearance.font_scale": 100,
   "appearance.grid_columns": 4,
   "appearance.sidebar_collapsed": false,
   "playback.default_click_action": "from_start",
@@ -28,6 +32,24 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   "player.window_height": 540,
   "player.double_click_pause": true,
 };
+
+function clampFontScale(value: number): number {
+  return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, Math.round(value)));
+}
+
+function readInitialFontScale(): number {
+  try {
+    const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+    if (!raw) return DEFAULT_APP_SETTINGS["appearance.font_scale"];
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) {
+      return DEFAULT_APP_SETTINGS["appearance.font_scale"];
+    }
+    return clampFontScale(parsed);
+  } catch {
+    return DEFAULT_APP_SETTINGS["appearance.font_scale"];
+  }
+}
 
 function readInitialGridColumns(): number {
   try {
@@ -58,6 +80,7 @@ function buildInitialSettings(): AppSettings {
   return {
     ...DEFAULT_APP_SETTINGS,
     "appearance.theme": loadSavedTheme(),
+    "appearance.font_scale": readInitialFontScale(),
     "appearance.grid_columns": readInitialGridColumns(),
     "appearance.sidebar_collapsed": readInitialSidebarCollapsed(),
   };
@@ -87,6 +110,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyTheme(settings["appearance.theme"]);
   }, [settings["appearance.theme"]]);
+
+  useEffect(() => {
+    const scale = clampFontScale(settings["appearance.font_scale"]);
+    document.documentElement.style.setProperty(
+      "--font-scale",
+      String(scale / 100)
+    );
+    try {
+      window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(scale));
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [settings["appearance.font_scale"]]);
 
   useEffect(() => {
     const cols = settings["appearance.grid_columns"];

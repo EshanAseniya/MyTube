@@ -128,7 +128,7 @@
 }
 
 .sidebar__icon {
-  width: 18px;
+  width: 1.35em;
   text-align: center;
   flex-shrink: 0;
   font-size: var(--text-sm);
@@ -164,8 +164,10 @@
 }
 
 .sidebar__add-btn {
-  width: 20px;
-  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  width: 1.5em;
+  height: 1.5em;
   padding: 0;
   display: inline-flex;
   align-items: center;

@@ -211,12 +211,14 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_get.status_code == 200
         assert r_get.json()["settings"] == expected_defaults
         assert r_get.json()["defaults"] == expected_defaults
+        assert r_get.json()["settings"]["appearance.font_scale"] == 100
 
         r_patch = client.patch(
             "/api/settings",
             json={
                 "settings": {
                     "appearance.theme": "light",
+                    "appearance.font_scale": 115,
                     "appearance.grid_columns": 6,
                     "playback.default_click_action": "resume",
                     "player.window_width": 1280,
@@ -227,6 +229,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_patch.status_code == 200
         updated = r_patch.json()["settings"]
         assert updated["appearance.theme"] == "light"
+        assert updated["appearance.font_scale"] == 115
         assert updated["appearance.grid_columns"] == 6
         assert updated["playback.default_click_action"] == "resume"
         assert updated["player.window_width"] == 1280
@@ -235,6 +238,10 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         # Invalid patches must fail atomically (422) with zero partial writes.
         invalid_cases = [
             {"unknown.key": True},
+            {"appearance.font_scale": True},
+            {"appearance.font_scale": 80},
+            {"appearance.font_scale": 135},
+            {"appearance.font_scale": "110"},
             {"appearance.grid_columns": True},
             {"appearance.grid_columns": 1},
             {"appearance.grid_columns": 9},
@@ -248,15 +255,17 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
             assert r_bad.status_code == 422, f"Expected 422 for {bad}"
 
         assert get_setting(db_path, "player.window_height") == 720
+        assert get_setting(db_path, "appearance.font_scale") == 115
         assert get_all_settings(db_path)["appearance.grid_columns"] == 6
 
         # Targeted reset restores only selected keys.
         r_reset_one = client.post(
             "/api/settings/reset",
-            json={"keys": ["appearance.grid_columns"]},
+            json={"keys": ["appearance.grid_columns", "appearance.font_scale"]},
         )
         assert r_reset_one.status_code == 200
         assert r_reset_one.json()["settings"]["appearance.grid_columns"] == 4
+        assert r_reset_one.json()["settings"]["appearance.font_scale"] == 100
         assert r_reset_one.json()["settings"]["appearance.theme"] == "light"
 
         # Full reset restores all keys to defaults.

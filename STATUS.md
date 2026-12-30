@@ -1,8 +1,8 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 — UX Polish, Left Sidebar, Native Folder Picker & `mpv` Ergonomics
-- **Next Layer:** None (all planned layers 0–8 implemented and verified)
+- **Completed Layer:** Layer 8 + Typography, True Black Dark Theme & Dynamic Font Scaling polish pass
+- **Next Layer:** None (all planned layers 0–8 and typography/theme polish pass implemented and verified)
 
 ## Portable Binary Status
 - `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
@@ -11,13 +11,20 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **62 passed**, 0 skipped, 2 non-blocking deprecation warnings (Layers 0–8 including folder picker endpoint mocks, schema v3→v4 `app_settings` migration, settings API CRUD/validation/reset, `mpv` `--geometry`/`--autofit-larger`/`--input-conf` flags, IPC window dimension parsing, and global window size persistence)
-- Live launcher smoke test: `scripts/launcher.py --port 18765 --no-browser` → **started**, second run → **reused**, `GET /`, `/api/health`, `/favicon.ico`, `/favicon.svg` → **200 OK**, `scripts/stop_mytube.ps1 -Port 18765` → **stopped cleanly** (`status=down`, zero hanging pipes)
-- Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`)
-- Hardcoded theme token check outside `frontend/src/themes/` → 0 hardcoded hex, `rgb`/`rgba`, `hsl`/`hsla`, raw `border-radius`, or raw `box-shadow` values
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests` → **60 passed**, 2 live `mpv` named-pipe tests failed inside sandbox only due to pipe isolation
+- Backend live `mpv` IPC tests (outside sandbox): `.\.venv\Scripts\python.exe -m pytest -v backend\tests\test_mpv_live.py` → **2 passed** (**62/62 total**, 0 skipped, 2 non-blocking deprecation warnings)
+- Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
+- External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
+- Hardcoded theme token & `px` `font-size` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Typography, True Black & Font Scaling Polish Notes
+- **True black dark theme (`frontend/src/themes/dark.css`):** Updated canvas background to `#000000` with elevated surfaces `#0a0a0a` / `#121212` / `#1a1a1a`, hairline borders `#1f1f1f` / `#303030`, `color-scheme: dark`, tuned OLED pill/alert/accent shades, and improved muted text contrast (`#8a8a8a`). Left `light.css` untouched.
+- **Offline-safe modern font (`@fontsource/inter`):** Installed `@fontsource/inter` locally (weights 400, 500, 600, 700; zero CDN requests), imported in `frontend/src/main.tsx`, set `--font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;` in `frontend/src/themes/tokens.css`, and applied `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;`. Replaces `"Segoe UI"` which lacked a true 500 weight on Windows and looked uneven with grayscale aliasing on dark surfaces.
+- **Dynamic font scaling (`--font-scale`):** Defined `--font-scale: 1` on `:root` and scaled `--text-xs`..`--text-xl` via `calc(<rem> * var(--font-scale))` (keeping `html { font-size: 100%; }` so `rem` is never double-multiplied). Registered `appearance.font_scale` (`int`, `85`–`130`, default `100`) in `backend/db/settings_repo.py` (no schema migration required — stored in existing `app_settings` table), wired live `:root` updates + `localStorage` persistence in `frontend/src/hooks/useSettings.tsx`, and added the **Text Size** slider, presets (`85%`/`100%`/`115%`/`130%`), **Reset** button, and live preview in `AppearanceSettingsSection.tsx`. Adjusted compact button/icon/metadata grid sizing (`VideoCard.css`, `Sidebar.css`, `GridSizeSlider.css`, `LibraryView.css`, `VideoDetailDrawer.css`) to avoid clipping at `130%`.
+- Updated `backend/tests/test_layer8_ux_settings_mpv.py` to test `appearance.font_scale` default, update, validation (`bool`, `< 85`, `> 130`, `str`), and targeted reset.
 
 ## Layer 8 Notes
 - **Native Windows folder picker:** Added `backend/system_dialogs.py` (isolated subprocess `tkinter.filedialog.askdirectory` with PowerShell `FolderBrowserDialog` fallback, DPI-aware, topmost, mutex-guarded) and loopback-only `POST /api/system/pick-folder` in `backend/api/routes_system.py`. Wired **Browse…** next to the folder input in `LibraryModal.tsx`, with clear inline validation when clicking **Add** on an empty input.

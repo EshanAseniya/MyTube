@@ -275,6 +275,7 @@ export type DefaultClickAction = "from_start" | "resume";
 
 export interface AppSettings {
   "appearance.theme": "dark" | "light";
+  "appearance.font_scale": number;
   "appearance.grid_columns": number;
   "appearance.sidebar_collapsed": boolean;
   "playback.default_click_action": DefaultClickAction;

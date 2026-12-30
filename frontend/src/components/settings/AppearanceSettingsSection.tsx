@@ -1,11 +1,28 @@
 import { useSettings } from "../../hooks/useSettings";
 import { THEMES } from "../../themes/registry";
 
+const FONT_SCALE_MIN = 85;
+const FONT_SCALE_MAX = 130;
+const FONT_SCALE_STEP = 5;
+const FONT_SCALE_PRESETS = [85, 100, 115, 130] as const;
+
 export function AppearanceSettingsSection() {
-  const { settings, updateSettings, saving } = useSettings();
+  const { settings, defaults, updateSettings, resetSettings, saving } =
+    useSettings();
   const theme = settings["appearance.theme"];
+  const fontScale = settings["appearance.font_scale"];
+  const defaultFontScale = defaults["appearance.font_scale"];
   const columns = settings["appearance.grid_columns"];
   const sidebarCollapsed = settings["appearance.sidebar_collapsed"];
+
+  const applyFontScaleLive = (next: number) => {
+    const clamped = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, next));
+    document.documentElement.style.setProperty(
+      "--font-scale",
+      String(clamped / 100)
+    );
+    void updateSettings({ "appearance.font_scale": clamped });
+  };
 
   return (
     <div className="settings-section">
@@ -31,6 +48,76 @@ export function AppearanceSettingsSection() {
               {option.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      <div className="settings-card">
+        <div className="settings-card__header-row">
+          <div>
+            <h3 className="settings-card__title">Text Size</h3>
+            <p className="settings-card__desc">
+              Scale headings, body text, cards, pills, badges, and buttons
+              together ({FONT_SCALE_MIN}%–{FONT_SCALE_MAX}%).
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            disabled={saving || fontScale === defaultFontScale}
+            onClick={() => {
+              document.documentElement.style.setProperty(
+                "--font-scale",
+                String(defaultFontScale / 100)
+              );
+              void resetSettings(["appearance.font_scale"]);
+            }}
+          >
+            Reset
+          </button>
+        </div>
+
+        <div className="settings-range-row">
+          <input
+            type="range"
+            className="settings-range"
+            min={FONT_SCALE_MIN}
+            max={FONT_SCALE_MAX}
+            step={FONT_SCALE_STEP}
+            value={fontScale}
+            onChange={(event) => applyFontScaleLive(Number(event.target.value))}
+            aria-label="Text size percentage"
+          />
+          <span className="settings-range-value">{fontScale}%</span>
+        </div>
+
+        <div
+          className="settings-segmented"
+          role="group"
+          aria-label="Text size presets"
+        >
+          {FONT_SCALE_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={`settings-segmented__btn${fontScale === preset ? " settings-segmented__btn--active" : ""}`}
+              disabled={saving}
+              onClick={() => applyFontScaleLive(preset)}
+            >
+              {preset}%
+            </button>
+          ))}
+        </div>
+
+        <div className="settings-scale-preview" aria-label="Text size preview">
+          <span className="settings-scale-preview__title">
+            Sample Video Title
+          </span>
+          <span className="settings-scale-preview__meta">
+            12:34 · 1080p · Inter local font
+          </span>
+          <span className="settings-status-pill settings-status-pill--ok">
+            {fontScale}%
+          </span>
         </div>
       </div>
 

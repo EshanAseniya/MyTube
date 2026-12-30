@@ -217,7 +217,7 @@
 .detail-drawer__dl {
   margin: 0;
   display: grid;
-  grid-template-columns: 90px 1fr;
+  grid-template-columns: minmax(90px, max-content) 1fr;
   gap: var(--space-1) var(--space-3);
   font-size: var(--text-xs);
 }

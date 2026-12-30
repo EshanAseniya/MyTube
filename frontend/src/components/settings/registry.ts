@@ -26,7 +26,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
   {
     id: "appearance",
     title: "Appearance",
-    description: "Theme, video grid columns, and sidebar layout.",
+    description: "Theme, text size, video grid columns, and sidebar layout.",
     component: AppearanceSettingsSection,
   },
   {
