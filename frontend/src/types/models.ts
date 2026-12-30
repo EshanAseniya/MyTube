@@ -30,11 +30,14 @@ export interface LibraryFolder {
   created_at: string;
 }
 
+export type LibraryViewMode = "flat" | "folders";
+
 export interface Library {
   id: number;
   name: string;
   auto_seed_channel: boolean;
   auto_seed_category: boolean;
+  view_mode: LibraryViewMode;
   folders: LibraryFolder[];
   video_count: number;
   missing_count: number;
@@ -47,6 +50,7 @@ export interface LibraryCreatePayload {
   folders: string[];
   auto_seed_channel: boolean;
   auto_seed_category: boolean;
+  view_mode?: LibraryViewMode;
 }
 
 export interface LibraryUpdatePayload {
@@ -54,6 +58,7 @@ export interface LibraryUpdatePayload {
   folders?: string[];
   auto_seed_channel?: boolean;
   auto_seed_category?: boolean;
+  view_mode?: LibraryViewMode;
 }
 
 export type ScanState = "idle" | "running" | "completed" | "failed";
@@ -167,6 +172,23 @@ export interface VideoUpdatePayload {
   tag_ids?: number[];
   person_ids?: number[];
   watch_status?: WatchStatus;
+  sort_order?: number | null;
+}
+
+export interface VideoOrderItemPayload {
+  video_id: number;
+  sort_order: number | null;
+}
+
+export interface ReorderVideosPayload {
+  ordered_video_ids?: number[];
+  items?: VideoOrderItemPayload[];
+  reset_video_ids?: number[];
+}
+
+export interface ReorderVideosResponse {
+  updated_count: number;
+  videos: VideoItem[];
 }
 
 export type BulkEditMode = "add" | "remove" | "replace";
@@ -224,6 +246,7 @@ export interface VideoItem {
   thumb_url: string | null;
   preview_url: string | null;
   preview_status: string;
+  sort_order: number | null;
   resume_position: number;
   watch_count: number;
   watch_status: WatchStatus;
@@ -328,4 +351,92 @@ export interface PickFolderResponse {
 export interface PurgeMissingResponse {
   removed_count: number;
   removed_ids: number[];
+}
+
+export interface FolderBreadcrumb {
+  name: string;
+  raw_name: string;
+  relative_path: string;
+  root_folder_id: number | null;
+}
+
+export interface BrowseFolderItem {
+  library_id: number;
+  root_folder_id: number;
+  relative_path: string;
+  raw_name: string;
+  display_name: string;
+  sort_order: number | null;
+  node_type: string;
+  extra_json: unknown | null;
+  video_count: number;
+  watched_count: number;
+  missing_count: number;
+  pinned_cover_video_id: number | null;
+  cover_video_id: number | null;
+  thumbnail_url: string | null;
+  preview_url: string | null;
+  preview_version: number | null;
+}
+
+export interface BrowseLibraryResponse {
+  library_id: number;
+  root_folder_id: number | null;
+  path: string;
+  breadcrumbs: FolderBreadcrumb[];
+  folders: BrowseFolderItem[];
+  videos: VideoItem[];
+}
+
+export interface FolderMetadata {
+  library_id: number;
+  root_folder_id: number;
+  relative_path: string;
+  display_name: string | null;
+  sort_order: number | null;
+  cover_video_id: number | null;
+  node_type: string;
+  extra_json: unknown | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface FolderMetadataPatchPayload {
+  root_folder_id: number;
+  relative_path: string;
+  display_name?: string | null;
+  sort_order?: number | null;
+  cover_video_id?: number | null;
+  node_type?: string | null;
+  extra_json?: unknown | null;
+}
+
+export interface FolderOrderItemPayload {
+  relative_path: string;
+  sort_order: number | null;
+}
+
+export interface ReorderFoldersPayload {
+  root_folder_id: number;
+  ordered_paths?: string[];
+  items?: FolderOrderItemPayload[];
+  reset?: boolean;
+  parent_path?: string;
+}
+
+export interface ReorderFoldersResponse {
+  updated_count: number;
+  folders: FolderMetadata[];
+}
+
+export interface SiblingOrderControls {
+  index: number;
+  total: number;
+  sortOrder: number | null;
+  hasAnyManualOrder: boolean;
+  onMoveUp: () => void | Promise<void>;
+  onMoveDown: () => void | Promise<void>;
+  onSetPosition: (position: number) => void | Promise<void>;
+  onResetAuto: () => void | Promise<void>;
+  onResetAllAuto: () => void | Promise<void>;
 }

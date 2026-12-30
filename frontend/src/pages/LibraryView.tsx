@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { updateLibrary } from "../api/libraries";
 import { listActiveSessions, playVideo } from "../api/player";
 import {
   cancelPreviewQueue,
@@ -18,6 +19,7 @@ import {
 } from "../api/videos";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
+import { FolderBrowser } from "../components/FolderBrowser";
 import { HistoryDrawer } from "../components/HistoryDrawer";
 import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
@@ -27,6 +29,7 @@ import { useSettings } from "../hooks/useSettings";
 import type {
   Library,
   LibraryTaxonomy,
+  LibraryViewMode,
   PlaybackSession,
   PreviewQueueStatus,
   ScanStatus,
@@ -41,6 +44,7 @@ interface LibraryViewProps {
   onHistoryOpenChange: (open: boolean) => void;
   onEdit: (library: Library) => void;
   onVideosChanged?: () => void;
+  onLibraryUpdated?: (library: Library) => void;
 }
 
 const SCAN_POLL_MS = 450;
@@ -79,8 +83,12 @@ export function LibraryView({
   onHistoryOpenChange,
   onEdit,
   onVideosChanged,
+  onLibraryUpdated,
 }: LibraryViewProps) {
   const { settings } = useSettings();
+  const viewMode: LibraryViewMode = library.view_mode ?? "flat";
+  const [switchingViewMode, setSwitchingViewMode] = useState(false);
+  const [folderRefreshToken, setFolderRefreshToken] = useState(0);
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [taxonomy, setTaxonomy] = useState<LibraryTaxonomy>(EMPTY_TAXONOMY);
   const [filters, setFilters] = useState<VideoFilterState>(DEFAULT_FILTERS);
@@ -137,6 +145,7 @@ export function LibraryView({
     setPreviewError(null);
     setPreviewStatus(null);
     lastPreviewReadyRef.current = 0;
+    setFolderRefreshToken(0);
     setDeleteConfirm({ kind: "closed" });
     setLoading(true);
   }, [library.id, library.auto_seed_channel, library.auto_seed_category]);
@@ -196,9 +205,19 @@ export function LibraryView({
     }
   }, [library.id, effectiveFilters]);
 
+  const refreshCurrentView = useCallback(() => {
+    if (viewMode === "folders") {
+      setFolderRefreshToken((n) => n + 1);
+    } else {
+      void fetchVideos();
+    }
+  }, [viewMode, fetchVideos]);
+
   useEffect(() => {
-    void fetchVideos();
-  }, [fetchVideos]);
+    if (viewMode === "flat") {
+      void fetchVideos();
+    }
+  }, [viewMode, fetchVideos]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,7 +272,7 @@ export function LibraryView({
       listActiveSessions(library.id)
         .then((next) => {
           setActiveSessions(next);
-          void fetchVideos();
+          refreshCurrentView();
           setHistoryRefreshToken((n) => n + 1);
         })
         .catch(() => {
@@ -261,11 +280,11 @@ export function LibraryView({
         });
     }, PLAYBACK_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [library.id, activeSessions.length, fetchVideos]);
+  }, [library.id, activeSessions.length, refreshCurrentView]);
 
   useEffect(() => {
     function handleWindowFocus() {
-      void fetchVideos();
+      refreshCurrentView();
       listActiveSessions(library.id)
         .then((next) => setActiveSessions(next))
         .catch(() => {});
@@ -275,7 +294,7 @@ export function LibraryView({
     }
     window.addEventListener("focus", handleWindowFocus);
     return () => window.removeEventListener("focus", handleWindowFocus);
-  }, [library.id, fetchVideos, historyOpen]);
+  }, [library.id, refreshCurrentView, historyOpen]);
 
   useEffect(() => {
     if (previewStatus?.state !== "running") {
@@ -290,7 +309,7 @@ export function LibraryView({
             next.state !== "running"
           ) {
             lastPreviewReadyRef.current = next.ready_videos;
-            void fetchVideos();
+            refreshCurrentView();
           }
         })
         .catch((err: unknown) => {
@@ -302,7 +321,7 @@ export function LibraryView({
         });
     }, PREVIEW_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [library.id, previewStatus?.state, fetchVideos]);
+  }, [library.id, previewStatus?.state, refreshCurrentView]);
 
   useEffect(() => {
     if (scanStatus?.state !== "running") {
@@ -313,7 +332,7 @@ export function LibraryView({
         .then((next) => {
           setScanStatus(next);
           if (next.state !== "running") {
-            void fetchVideos();
+            refreshCurrentView();
             void fetchTaxonomy();
             onVideosChanged?.();
             void getPreviewQueueStatus(library.id)
@@ -334,7 +353,7 @@ export function LibraryView({
   }, [
     library.id,
     scanStatus?.state,
-    fetchVideos,
+    refreshCurrentView,
     fetchTaxonomy,
     onVideosChanged,
   ]);
@@ -348,7 +367,7 @@ export function LibraryView({
       });
       setScanStatus(started);
       if (started.state !== "running") {
-        void fetchVideos();
+        refreshCurrentView();
         void fetchTaxonomy();
         onVideosChanged?.();
       }
@@ -356,6 +375,26 @@ export function LibraryView({
       setScanError(
         err instanceof Error ? err.message : "Failed to start library scan"
       );
+    }
+  }
+
+  async function handleSwitchViewMode(nextMode: LibraryViewMode) {
+    if (nextMode === viewMode || switchingViewMode) return;
+    setSwitchingViewMode(true);
+    setPlaybackError(null);
+    if (nextMode === "folders" && selectionMode) {
+      handleExitSelectionMode();
+    }
+    try {
+      const updated = await updateLibrary(library.id, { view_mode: nextMode });
+      onLibraryUpdated?.(updated);
+      onVideosChanged?.();
+    } catch (err: unknown) {
+      setPlaybackError(
+        err instanceof Error ? err.message : "Failed to switch library view mode"
+      );
+    } finally {
+      setSwitchingViewMode(false);
     }
   }
 
@@ -370,7 +409,7 @@ export function LibraryView({
       setPreviewStatus(next);
       lastPreviewReadyRef.current = next.ready_videos;
       if (next.state === "completed") {
-        void fetchVideos();
+        refreshCurrentView();
       }
     } catch (err: unknown) {
       setPreviewError(err instanceof Error ? err.message : fallbackMessage);
@@ -548,6 +587,9 @@ export function LibraryView({
       setSelectedVideoFallback((prev) =>
         prev && prev.id === response.video.id ? response.video : prev
       );
+      if (viewMode === "folders") {
+        setFolderRefreshToken((n) => n + 1);
+      }
       setHistoryRefreshToken((n) => n + 1);
       showNotice(
         fromStart
@@ -603,7 +645,9 @@ export function LibraryView({
     setSelectedVideoFallback((prev) =>
       prev && prev.id === updated.id ? updated : prev
     );
-    if (hasActiveFilters) {
+    if (viewMode === "folders") {
+      setFolderRefreshToken((n) => n + 1);
+    } else if (hasActiveFilters) {
       void fetchVideos();
     }
   }
@@ -643,6 +687,9 @@ export function LibraryView({
         );
       }
       setDeleteConfirm({ kind: "closed" });
+      if (viewMode === "folders") {
+        setFolderRefreshToken((n) => n + 1);
+      }
       void fetchTaxonomy();
       onVideosChanged?.();
     } catch (err: unknown) {
@@ -661,6 +708,11 @@ export function LibraryView({
   );
   const visibleMissingCount = videos.length - availableCount;
 
+  const headerAvailableCount =
+    viewMode === "folders" ? library.video_count : availableCount;
+  const headerMissingCount =
+    viewMode === "folders" ? library.missing_count : visibleMissingCount;
+
   const selectedVideo =
     selectedVideoId === null
       ? null
@@ -677,13 +729,39 @@ export function LibraryView({
             <div className="library-view__heading">
               <h2 className="library-view__title">{library.name}</h2>
               <span className="library-view__count">
-                {availableCount} video{availableCount === 1 ? "" : "s"}
-                {visibleMissingCount > 0
-                  ? ` (+${visibleMissingCount} missing)`
+                {headerAvailableCount} video{headerAvailableCount === 1 ? "" : "s"}
+                {headerMissingCount > 0
+                  ? ` (+${headerMissingCount} missing)`
                   : ""}
               </span>
             </div>
             <div className="library-view__header-actions">
+              <div
+                className="view-mode-switch"
+                role="tablist"
+                aria-label="Library view mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "flat"}
+                  className={`view-mode-switch__btn${viewMode === "flat" ? " view-mode-switch__btn--active" : ""}`}
+                  onClick={() => void handleSwitchViewMode("flat")}
+                  disabled={switchingViewMode}
+                >
+                  All Videos
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "folders"}
+                  className={`view-mode-switch__btn${viewMode === "folders" ? " view-mode-switch__btn--active" : ""}`}
+                  onClick={() => void handleSwitchViewMode("folders")}
+                  disabled={switchingViewMode}
+                >
+                  Folders
+                </button>
+              </div>
               {library.missing_count > 0 && (
                 <button
                   type="button"
@@ -698,18 +776,20 @@ export function LibraryView({
                   Clean Up Missing ({library.missing_count})
                 </button>
               )}
-              <button
-                type="button"
-                className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
-                onClick={() =>
-                  selectionMode
-                    ? handleExitSelectionMode()
-                    : handleEnterSelectionMode()
-                }
-                disabled={videos.length === 0 && !selectionMode}
-              >
-                {selectionMode ? "Done Selecting" : "Select"}
-              </button>
+              {viewMode === "flat" && (
+                <button
+                  type="button"
+                  className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
+                  onClick={() =>
+                    selectionMode
+                      ? handleExitSelectionMode()
+                      : handleEnterSelectionMode()
+                  }
+                  disabled={videos.length === 0 && !selectionMode}
+                >
+                  {selectionMode ? "Done Selecting" : "Select"}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
@@ -782,31 +862,6 @@ export function LibraryView({
         }
       />
 
-      <FilterBar
-        filters={filters}
-        taxonomy={taxonomy}
-        hasActiveFilters={hasActiveFilters}
-        onChange={handleFilterChange}
-        onToggleTag={handleToggleTag}
-        onTogglePerson={handleTogglePerson}
-        onShuffle={handleShuffle}
-        onClear={handleClearFilters}
-      />
-
-      {selectionMode && (
-        <BulkActionBar
-          libraryId={library.id}
-          selectedIds={selectedIds}
-          totalFilteredCount={videos.length}
-          taxonomy={taxonomy}
-          onSelectAllFiltered={handleSelectAllFiltered}
-          onClearSelection={handleClearSelection}
-          onExitSelectionMode={handleExitSelectionMode}
-          onApplied={handleBulkApplied}
-          onTaxonomyChanged={() => void fetchTaxonomy()}
-        />
-      )}
-
       {playbackNotice && (
         <div className="library-view__notice" role="status">
           <span>{playbackNotice}</span>
@@ -833,6 +888,48 @@ export function LibraryView({
             ×
           </button>
         </div>
+      )}
+
+      {viewMode === "folders" ? (
+        <FolderBrowser
+          library={library}
+          defaultClickAction={settings["playback.default_click_action"]}
+          playingVideoId={playingVideoId}
+          refreshToken={folderRefreshToken}
+          onPlay={(item, fromStart) => void handlePlayVideo(item, fromStart)}
+          onOpenDetail={(item) => {
+            onHistoryOpenChange(false);
+            setSelectedVideoFallback(item);
+            setSelectedVideoId(item.id);
+          }}
+          onNotice={showNotice}
+          onError={setPlaybackError}
+        />
+      ) : (
+        <>
+      <FilterBar
+        filters={filters}
+        taxonomy={taxonomy}
+        hasActiveFilters={hasActiveFilters}
+        onChange={handleFilterChange}
+        onToggleTag={handleToggleTag}
+        onTogglePerson={handleTogglePerson}
+        onShuffle={handleShuffle}
+        onClear={handleClearFilters}
+      />
+
+      {selectionMode && (
+        <BulkActionBar
+          libraryId={library.id}
+          selectedIds={selectedIds}
+          totalFilteredCount={videos.length}
+          taxonomy={taxonomy}
+          onSelectAllFiltered={handleSelectAllFiltered}
+          onClearSelection={handleClearSelection}
+          onExitSelectionMode={handleExitSelectionMode}
+          onApplied={handleBulkApplied}
+          onTaxonomyChanged={() => void fetchTaxonomy()}
+        />
       )}
 
       {loadError && (
@@ -888,6 +985,8 @@ export function LibraryView({
             />
           ))}
         </div>
+      )}
+        </>
       )}
         </div>
       </section>

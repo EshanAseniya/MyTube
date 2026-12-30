@@ -3,6 +3,8 @@ import type {
   BulkUpdateVideosPayload,
   BulkUpdateVideosResponse,
   PurgeMissingResponse,
+  ReorderVideosPayload,
+  ReorderVideosResponse,
   ScanStartPayload,
   ScanStatus,
   ThumbnailCandidatesResponse,
@@ -143,5 +145,18 @@ export function deleteMissingVideos(
   return apiRequest<PurgeMissingResponse>(
     `/api/libraries/${libraryId}/videos/missing`,
     { method: "DELETE" }
+  );
+}
+
+export function reorderVideos(
+  libraryId: number,
+  payload: ReorderVideosPayload
+): Promise<ReorderVideosResponse> {
+  return apiRequest<ReorderVideosResponse>(
+    `/api/libraries/${libraryId}/videos/order`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }
   );
 }

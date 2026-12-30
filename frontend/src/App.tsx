@@ -125,6 +125,12 @@ export function App() {
     }
   }
 
+  const handleLibraryUpdated = useCallback((updated: Library) => {
+    setLibraries((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+  }, []);
+
   async function handleSaveLibrary(payload: LibraryCreatePayload) {
     if (modal.kind === "create") {
       await createLibrary(payload);
@@ -316,6 +322,7 @@ export function App() {
             onHistoryOpenChange={setHistoryOpen}
             onEdit={(library) => setModal({ kind: "edit", library })}
             onVideosChanged={loadLibraries}
+            onLibraryUpdated={handleLibraryUpdated}
           />
         ) : (
           <main className="app-scroll-page">

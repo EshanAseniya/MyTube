@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { DefaultClickAction, VideoItem } from "../types/models";
+import type {
+  DefaultClickAction,
+  SiblingOrderControls,
+  VideoItem,
+} from "../types/models";
+import {
+  QuickEditPopover,
+  type PopoverAnchor,
+  type QuickEditActionItem,
+} from "./QuickEditPopover";
 import "./VideoCard.css";
 
 const HOVER_PREVIEW_DELAY_MS = 300;
@@ -14,6 +23,7 @@ interface VideoCardProps {
   selectionMode?: boolean;
   isSelected?: boolean;
   playingVideoId?: number | null;
+  sortOrderControls?: SiblingOrderControls;
   onPlay?: (video: VideoItem, fromStart: boolean) => void;
   onToggleSelect?: (videoId: number, shiftKey: boolean) => void;
   onOpenDetail: (video: VideoItem) => void;
@@ -21,6 +31,25 @@ interface VideoCardProps {
   onFilterPerson: (personId: number) => void;
   onFilterChannel: (channelId: number) => void;
   onFilterCategory: (categoryId: number) => void;
+}
+
+function ReorderGlyph() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
 }
 
 function formatDuration(seconds: number | null): string | null {
@@ -61,6 +90,7 @@ export function VideoCard({
   selectionMode = false,
   isSelected = false,
   playingVideoId = null,
+  sortOrderControls,
   onPlay,
   onToggleSelect,
   onOpenDetail,
@@ -74,6 +104,9 @@ export function VideoCard({
   const [previewReady, setPreviewReady] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [quickEditAnchor, setQuickEditAnchor] = useState<PopoverAnchor | null>(
+    null
+  );
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -227,20 +260,68 @@ export function VideoCard({
     filterFn();
   }
 
+  function handleContextMenu(event: React.MouseEvent<HTMLElement>) {
+    if (!sortOrderControls) return;
+    event.preventDefault();
+    event.stopPropagation();
+    handleMouseLeave();
+    setMenuOpen(false);
+    setQuickEditAnchor({ x: event.clientX, y: event.clientY });
+  }
+
+  function handleQuickEditClick(event: React.MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    setMenuOpen(false);
+    if (quickEditAnchor) {
+      setQuickEditAnchor(null);
+      return;
+    }
+    handleMouseLeave();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setQuickEditAnchor({ x: rect.left, y: rect.bottom + 6 });
+  }
+
+  const quickEditActions: QuickEditActionItem[] = [
+    {
+      label: "Details & Edit",
+      onSelect: () => onOpenDetail(video),
+    },
+    ...(onPlay
+      ? [
+          {
+            label: "Play from start",
+            disabled: video.is_missing || isLaunching,
+            onSelect: () => onPlay(video, true),
+          },
+        ]
+      : []),
+    ...(onPlay && hasSavedProgress
+      ? [
+          {
+            label: resumeLabel ? `Resume (${resumeLabel})` : "Resume",
+            disabled: video.is_missing || isLaunching,
+            onSelect: () => onPlay(video, false),
+          },
+        ]
+      : []),
+  ];
+
   const cardClass = [
     "video-card",
     video.is_missing ? "video-card--missing" : "",
     selectionMode ? "video-card--selectable" : "",
     isSelected ? "video-card--selected" : "",
-    menuOpen ? "video-card--menu-open" : "",
+    menuOpen || quickEditAnchor ? "video-card--menu-open" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
+    <>
     <article
       className={cardClass}
       onClick={handleCardClick}
+      onContextMenu={handleContextMenu}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       role="button"
@@ -336,6 +417,17 @@ export function VideoCard({
       <div className="video-card__body">
         <div className="video-card__title-row">
           <h3 className="video-card__title">{video.title}</h3>
+          {sortOrderControls && (
+            <button
+              type="button"
+              className="video-card__quick-edit-btn"
+              aria-label={`Reorder ${video.title}`}
+              title="Quick reorder (or right-click)"
+              onClick={handleQuickEditClick}
+            >
+              <ReorderGlyph />
+            </button>
+          )}
           <div className="video-card__menu-wrap" ref={menuWrapRef}>
             <button
               type="button"
@@ -417,6 +509,11 @@ export function VideoCard({
           {resolutionLabel && <span>{resolutionLabel}</span>}
           {video.video_codec && <span>{video.video_codec.toUpperCase()}</span>}
           <span>{formatFileSize(video.file_size)}</span>
+          {sortOrderControls && video.sort_order !== null && (
+            <span className="video-card__order-tag" title="Manually ordered">
+              #{sortOrderControls.index + 1}
+            </span>
+          )}
         </div>
 
         {hasPills && (
@@ -487,5 +584,16 @@ export function VideoCard({
         )}
       </div>
     </article>
+    {quickEditAnchor && sortOrderControls && (
+      <QuickEditPopover
+        title={video.title}
+        subtitle={video.filename}
+        anchor={quickEditAnchor}
+        order={sortOrderControls}
+        actions={quickEditActions}
+        onClose={() => setQuickEditAnchor(null)}
+      />
+    )}
+    </>
   );
 }
