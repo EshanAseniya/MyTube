@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.api.routes_libraries import build_libraries_router
+from backend.api.routes_scan import build_scan_router
 from backend.config import (
     APP_NAME,
     CACHE_DIR,
@@ -18,6 +19,9 @@ from backend.config import (
     get_db_path,
 )
 from backend.db.schema import init_db
+from backend.media.ffmpeg_processor import FFmpegMediaProcessor
+from backend.media.interfaces import MediaProcessor
+from backend.media.scanner import ScanManager
 
 
 class BinaryStatusModel(BaseModel):
@@ -40,11 +44,27 @@ def create_app(
     cache_dir: Path | None = None,
     dist_dir: Path | None = None,
     db_path: Path | None = None,
+    media_processor: MediaProcessor | None = None,
 ) -> FastAPI:
     resolved_db = db_path if db_path is not None else get_db_path()
     init_db(resolved_db)
 
+    resolved_cache = cache_dir if cache_dir is not None else CACHE_DIR
+    resolved_cache.mkdir(parents=True, exist_ok=True)
+
+    processor = (
+        media_processor
+        if media_processor is not None
+        else FFmpegMediaProcessor(bin_dir=bin_dir)
+    )
+    scan_manager = ScanManager(
+        db_path=resolved_db,
+        cache_dir=resolved_cache,
+        processor=processor,
+    )
+
     app = FastAPI(title=APP_NAME)
+    app.state.scan_manager = scan_manager
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -69,10 +89,9 @@ def create_app(
         )
 
     app.include_router(build_libraries_router(resolved_db))
+    app.include_router(build_scan_router(resolved_db, scan_manager))
 
-    resolved_cache = cache_dir if cache_dir is not None else CACHE_DIR
-    if resolved_cache.is_dir():
-        app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
+    app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
 
     resolved_dist = dist_dir if dist_dir is not None else FRONTEND_DIST_DIR
     if resolved_dist.is_dir():

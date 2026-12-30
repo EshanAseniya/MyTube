@@ -23,6 +23,11 @@
   font-size: var(--text-xl);
 }
 
+.library-view__count {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
 .library-view__meta {
   display: flex;
   align-items: center;
@@ -62,6 +67,21 @@
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+}
+
+.library-view__error {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-danger-text);
+  background-color: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+}
+
+.library-view__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min-width), 1fr));
+  gap: var(--space-4);
 }
 
 .library-view__empty {

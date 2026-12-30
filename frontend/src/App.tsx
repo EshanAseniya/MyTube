@@ -127,6 +127,7 @@ export function App() {
             library={selectedLibrary}
             onBack={() => setSelectedLibraryId(null)}
             onEdit={(library) => setModal({ kind: "edit", library })}
+            onVideosChanged={() => void loadLibraries()}
           />
         ) : (
           <LibraryPicker
