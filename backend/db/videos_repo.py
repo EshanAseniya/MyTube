@@ -22,11 +22,19 @@ SortMode = Literal[
 MatchMode = Literal["and", "or"]
 WatchStatus = Literal["unwatched", "in_progress", "watched"]
 WatchStatusFilter = Literal["all", "unwatched", "in_progress", "watched"]
+BulkMode = Literal["add", "remove", "replace"]
 
 VALID_WATCH_STATUSES: frozenset[str] = frozenset({"unwatched", "in_progress", "watched"})
+VALID_BULK_MODES: frozenset[str] = frozenset({"add", "remove", "replace"})
 _FTS_TOKEN_RE = re.compile(r"[0-9A-Za-z\u0080-\uffff]+")
 _HYDRATE_CHUNK_SIZE = 500
 UNSET: object = object()
+
+
+@dataclass(frozen=True)
+class BulkTaxonomyOp:
+    mode: BulkMode = "add"
+    ids: tuple[int, ...] = ()
 
 
 class VideoNotFoundError(Exception):
@@ -971,6 +979,33 @@ def _verify_single_ref(
         )
 
 
+def _verify_videos_in_library(
+    conn: sqlite3.Connection,
+    library_id: int,
+    video_ids: list[int],
+) -> None:
+    if not video_ids:
+        raise ValueError("video_ids cannot be empty")
+    found: set[int] = set()
+    for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
+        chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+        placeholders = ",".join("?" for _ in chunk)
+        rows = conn.execute(
+            f"""
+            SELECT id
+            FROM videos
+            WHERE library_id = ? AND id IN ({placeholders})
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        found.update(int(r["id"]) for r in rows)
+    missing = [vid for vid in video_ids if vid not in found]
+    if missing:
+        raise VideoNotFoundError(
+            f"Video IDs {missing} not found in library {library_id}"
+        )
+
+
 def _verify_multi_refs(
     conn: sqlite3.Connection,
     table: str,
@@ -981,21 +1016,115 @@ def _verify_multi_refs(
         raise ValueError(f"Unsupported entity table: {table}")
     if not item_ids:
         return
-    placeholders = ",".join("?" for _ in item_ids)
-    rows = conn.execute(
-        f"""
-        SELECT id
-        FROM {table}
-        WHERE library_id = ? AND id IN ({placeholders})
-        """,
-        [library_id, *item_ids],
-    ).fetchall()
-    found = {int(r["id"]) for r in rows}
+    found: set[int] = set()
+    for start in range(0, len(item_ids), _HYDRATE_CHUNK_SIZE):
+        chunk = item_ids[start : start + _HYDRATE_CHUNK_SIZE]
+        placeholders = ",".join("?" for _ in chunk)
+        rows = conn.execute(
+            f"""
+            SELECT id
+            FROM {table}
+            WHERE library_id = ? AND id IN ({placeholders})
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        found.update(int(r["id"]) for r in rows)
     missing = [iid for iid in item_ids if iid not in found]
     if missing:
         raise InvalidTaxonomyReferenceError(
             f"Invalid {table} IDs {missing} for library {library_id}"
         )
+
+
+def _apply_bulk_multi_op(
+    conn: sqlite3.Connection,
+    *,
+    join_table: str,
+    fk_col: str,
+    library_id: int,
+    video_ids: list[int],
+    mode: BulkMode,
+    item_ids: list[int],
+) -> None:
+    if mode == "add":
+        if not item_ids:
+            return
+        conn.executemany(
+            f"""
+            INSERT OR IGNORE INTO {join_table} (library_id, video_id, {fk_col})
+            VALUES (?, ?, ?)
+            """,
+            [(library_id, vid, iid) for vid in video_ids for iid in item_ids],
+        )
+    elif mode == "remove":
+        if not item_ids:
+            return
+        item_placeholders = ",".join("?" for _ in item_ids)
+        for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
+            chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+            vid_placeholders = ",".join("?" for _ in chunk)
+            conn.execute(
+                f"""
+                DELETE FROM {join_table}
+                WHERE library_id = ?
+                  AND video_id IN ({vid_placeholders})
+                  AND {fk_col} IN ({item_placeholders})
+                """,
+                [library_id, *chunk, *item_ids],
+            )
+    elif mode == "replace":
+        for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
+            chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+            vid_placeholders = ",".join("?" for _ in chunk)
+            conn.execute(
+                f"""
+                DELETE FROM {join_table}
+                WHERE library_id = ? AND video_id IN ({vid_placeholders})
+                """,
+                [library_id, *chunk],
+            )
+        if item_ids:
+            conn.executemany(
+                f"""
+                INSERT OR IGNORE INTO {join_table} (library_id, video_id, {fk_col})
+                VALUES (?, ?, ?)
+                """,
+                [(library_id, vid, iid) for vid in video_ids for iid in item_ids],
+            )
+    else:
+        raise ValueError(f"Invalid bulk mode: {mode!r}")
+
+
+def _get_videos_by_ids_on_conn(
+    conn: sqlite3.Connection,
+    library_id: int,
+    video_ids: list[int],
+) -> list[VideoRecord]:
+    if not video_ids:
+        return []
+    rows_by_id: dict[int, sqlite3.Row] = {}
+    for start in range(0, len(video_ids), _HYDRATE_CHUNK_SIZE):
+        chunk = video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+        placeholders = ",".join("?" for _ in chunk)
+        rows = conn.execute(
+            f"""
+            {_VIDEO_SELECT_FROM}
+            WHERE v.library_id = ? AND v.id IN ({placeholders})
+            """,
+            [library_id, *chunk],
+        ).fetchall()
+        for row in rows:
+            rows_by_id[int(row["id"])] = row
+    tags_map, people_map = _hydrate_video_taxonomy(conn, library_id, video_ids)
+    return [
+        _row_to_video_record(
+            rows_by_id[vid],
+            tags=tags_map.get(vid, ()),
+            people=people_map.get(vid, ()),
+        )
+        for vid in video_ids
+        if vid in rows_by_id
+    ]
 
 
 def update_video_metadata(
@@ -1125,5 +1254,128 @@ def update_video_metadata(
         updated = _get_video_on_conn(conn, library_id, video_id)
         assert updated is not None
         return updated
+    finally:
+        conn.close()
+
+
+def bulk_update_videos(
+    db_path: Path,
+    library_id: int,
+    video_ids: list[int] | tuple[int, ...],
+    *,
+    tags: BulkTaxonomyOp | None = None,
+    people: BulkTaxonomyOp | None = None,
+    channel_id: object = UNSET,
+    category_id: object = UNSET,
+    watch_status: object = UNSET,
+) -> list[VideoRecord]:
+    deduped_video_ids = _dedupe_ids(video_ids)
+    if not deduped_video_ids:
+        raise ValueError("video_ids must not be empty")
+
+    if (
+        tags is None
+        and people is None
+        and channel_id is UNSET
+        and category_id is UNSET
+        and watch_status is UNSET
+    ):
+        raise ValueError("At least one bulk edit field must be provided")
+
+    deduped_tag_ids: list[int] = []
+    if tags is not None:
+        if tags.mode not in VALID_BULK_MODES:
+            raise ValueError(f"Invalid tags bulk mode: {tags.mode!r}")
+        deduped_tag_ids = _dedupe_ids(tags.ids)
+
+    deduped_person_ids: list[int] = []
+    if people is not None:
+        if people.mode not in VALID_BULK_MODES:
+            raise ValueError(f"Invalid people bulk mode: {people.mode!r}")
+        deduped_person_ids = _dedupe_ids(people.ids)
+
+    if watch_status is not UNSET:
+        if (
+            not isinstance(watch_status, str)
+            or watch_status not in VALID_WATCH_STATUSES
+        ):
+            raise ValueError(f"Invalid watch status: {watch_status!r}")
+
+    now = _now_iso()
+    conn = connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _verify_videos_in_library(conn, library_id, deduped_video_ids)
+
+            if channel_id is not UNSET and channel_id is not None:
+                _verify_single_ref(conn, "channels", library_id, int(channel_id))  # type: ignore[arg-type]
+
+            if category_id is not UNSET and category_id is not None:
+                _verify_single_ref(conn, "categories", library_id, int(category_id))  # type: ignore[arg-type]
+
+            if tags is not None:
+                _verify_multi_refs(conn, "tags", library_id, deduped_tag_ids)
+
+            if people is not None:
+                _verify_multi_refs(conn, "people", library_id, deduped_person_ids)
+
+            set_clauses: list[str] = ["updated_at = ?"]
+            set_params: list[object] = [now]
+            if channel_id is not UNSET:
+                set_clauses.append("channel_id = ?")
+                set_params.append(None if channel_id is None else int(channel_id))  # type: ignore[arg-type]
+            if category_id is not UNSET:
+                set_clauses.append("category_id = ?")
+                set_params.append(None if category_id is None else int(category_id))  # type: ignore[arg-type]
+            if watch_status is not UNSET:
+                set_clauses.append("watch_status = ?")
+                set_params.append(str(watch_status))
+
+            set_sql = ", ".join(set_clauses)
+            for start in range(0, len(deduped_video_ids), _HYDRATE_CHUNK_SIZE):
+                chunk = deduped_video_ids[start : start + _HYDRATE_CHUNK_SIZE]
+                placeholders = ",".join("?" for _ in chunk)
+                conn.execute(
+                    f"""
+                    UPDATE videos
+                    SET {set_sql}
+                    WHERE library_id = ? AND id IN ({placeholders})
+                    """,
+                    [*set_params, library_id, *chunk],
+                )
+
+            if tags is not None:
+                _apply_bulk_multi_op(
+                    conn,
+                    join_table="video_tags",
+                    fk_col="tag_id",
+                    library_id=library_id,
+                    video_ids=deduped_video_ids,
+                    mode=tags.mode,
+                    item_ids=deduped_tag_ids,
+                )
+
+            if people is not None:
+                _apply_bulk_multi_op(
+                    conn,
+                    join_table="video_people",
+                    fk_col="person_id",
+                    library_id=library_id,
+                    video_ids=deduped_video_ids,
+                    mode=people.mode,
+                    item_ids=deduped_person_ids,
+                )
+
+            for vid in deduped_video_ids:
+                sync_video_fts(conn, library_id, vid)
+
+            updated = _get_videos_by_ids_on_conn(conn, library_id, deduped_video_ids)
+            conn.commit()
+            return updated
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
     finally:
         conn.close()

@@ -1,5 +1,7 @@
 import { apiRequest } from "./client";
 import type {
+  BulkUpdateVideosPayload,
+  BulkUpdateVideosResponse,
   ScanStartPayload,
   ScanStatus,
   ThumbnailCandidatesResponse,
@@ -69,6 +71,19 @@ export function updateVideo(
     `/api/libraries/${libraryId}/videos/${videoId}`,
     {
       method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function bulkUpdateVideos(
+  libraryId: number,
+  payload: BulkUpdateVideosPayload
+): Promise<BulkUpdateVideosResponse> {
+  return apiRequest<BulkUpdateVideosResponse>(
+    `/api/libraries/${libraryId}/videos/bulk`,
+    {
+      method: "POST",
       body: JSON.stringify(payload),
     }
   );

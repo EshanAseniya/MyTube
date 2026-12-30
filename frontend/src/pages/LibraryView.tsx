@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLibraryTaxonomy } from "../api/taxonomy";
 import { getScanStatus, listVideos, startLibraryScan } from "../api/videos";
+import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
@@ -54,6 +55,11 @@ export function LibraryView({
   const [filters, setFilters] = useState<VideoFilterState>(DEFAULT_FILTERS);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedVideoId, setSelectedVideoId] = useState<number | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<number | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null);
@@ -67,6 +73,9 @@ export function LibraryView({
     setFilters(DEFAULT_FILTERS);
     setDebouncedQuery("");
     setSelectedVideoId(null);
+    setSelectionMode(false);
+    setSelectedIds([]);
+    setSelectionAnchorId(null);
     setTaxonomy(EMPTY_TAXONOMY);
     setScanError(null);
     setLoading(true);
@@ -246,6 +255,97 @@ export function LibraryView({
     }));
   }
 
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const visibleIds = new Set(videos.map((v) => v.id));
+      const next = prev.filter((id) => visibleIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [videos]);
+
+  useEffect(() => {
+    if (!selectionMode || selectedVideoId !== null) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName.toLowerCase();
+      if (
+        tagName === "input" ||
+        tagName === "textarea" ||
+        tagName === "select"
+      ) {
+        return;
+      }
+      setSelectionMode(false);
+      setSelectedIds([]);
+      setSelectionAnchorId(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectionMode, selectedVideoId]);
+
+  function handleEnterSelectionMode() {
+    setSelectedVideoId(null);
+    setSelectionMode(true);
+  }
+
+  function handleExitSelectionMode() {
+    setSelectionMode(false);
+    setSelectedIds([]);
+    setSelectionAnchorId(null);
+  }
+
+  function handleToggleSelect(videoId: number, shiftKey: boolean) {
+    setSelectedVideoId(null);
+    setSelectionMode(true);
+    setSelectedIds((prev) => {
+      if (shiftKey && selectionAnchorId !== null) {
+        const anchorIndex = videos.findIndex((v) => v.id === selectionAnchorId);
+        const targetIndex = videos.findIndex((v) => v.id === videoId);
+        if (anchorIndex !== -1 && targetIndex !== -1) {
+          const start = Math.min(anchorIndex, targetIndex);
+          const end = Math.max(anchorIndex, targetIndex);
+          const merged = new Set(prev);
+          for (let i = start; i <= end; i += 1) {
+            merged.add(videos[i].id);
+          }
+          return Array.from(merged);
+        }
+      }
+      if (prev.includes(videoId)) {
+        return prev.filter((id) => id !== videoId);
+      }
+      return [...prev, videoId];
+    });
+    setSelectionAnchorId(videoId);
+  }
+
+  function handleSelectAllFiltered() {
+    setSelectedIds(videos.map((v) => v.id));
+    if (videos.length > 0 && selectionAnchorId === null) {
+      setSelectionAnchorId(videos[0].id);
+    }
+  }
+
+  function handleClearSelection() {
+    setSelectedIds([]);
+    setSelectionAnchorId(null);
+  }
+
+  function handleBulkApplied(updatedVideos: VideoItem[]) {
+    const updatedById = new Map(updatedVideos.map((v) => [v.id, v]));
+    setVideos((prev) =>
+      prev.map((item) => updatedById.get(item.id) ?? item)
+    );
+    void fetchTaxonomy();
+    if (hasActiveFilters) {
+      void fetchVideos();
+    }
+  }
+
   function handleVideoUpdated(updated: VideoItem) {
     setVideos((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
@@ -276,13 +376,27 @@ export function LibraryView({
             {videos.length} video{videos.length === 1 ? "" : "s"}
           </span>
         </div>
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={() => onEdit(library)}
-        >
-          Edit Library
-        </button>
+        <div className="library-view__header-actions">
+          <button
+            type="button"
+            className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
+            onClick={() =>
+              selectionMode
+                ? handleExitSelectionMode()
+                : handleEnterSelectionMode()
+            }
+            disabled={videos.length === 0 && !selectionMode}
+          >
+            {selectionMode ? "Done Selecting" : "Select"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => onEdit(library)}
+          >
+            Edit Library
+          </button>
+        </div>
       </div>
 
       <div className="library-view__meta">
@@ -322,6 +436,20 @@ export function LibraryView({
         onClear={handleClearFilters}
       />
 
+      {selectionMode && (
+        <BulkActionBar
+          libraryId={library.id}
+          selectedIds={selectedIds}
+          totalFilteredCount={videos.length}
+          taxonomy={taxonomy}
+          onSelectAllFiltered={handleSelectAllFiltered}
+          onClearSelection={handleClearSelection}
+          onExitSelectionMode={handleExitSelectionMode}
+          onApplied={handleBulkApplied}
+          onTaxonomyChanged={() => void fetchTaxonomy()}
+        />
+      )}
+
       {loadError && (
         <div className="library-view__error" role="alert">
           {loadError}
@@ -357,6 +485,9 @@ export function LibraryView({
               activePersonIds={filters.personIds}
               activeChannelId={filters.channelId}
               activeCategoryId={filters.categoryId}
+              selectionMode={selectionMode}
+              isSelected={selectedIdSet.has(video.id)}
+              onToggleSelect={handleToggleSelect}
               onOpenDetail={(item) => setSelectedVideoId(item.id)}
               onFilterTag={handlePillFilterTag}
               onFilterPerson={handlePillFilterPerson}

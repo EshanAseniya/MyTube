@@ -125,6 +125,27 @@ export interface VideoUpdatePayload {
   watch_status?: WatchStatus;
 }
 
+export type BulkEditMode = "add" | "remove" | "replace";
+
+export interface BulkTaxonomyOpPayload {
+  mode: BulkEditMode;
+  ids: number[];
+}
+
+export interface BulkUpdateVideosPayload {
+  video_ids: number[];
+  tags?: BulkTaxonomyOpPayload;
+  people?: BulkTaxonomyOpPayload;
+  channel_id?: number | null;
+  category_id?: number | null;
+  watch_status?: WatchStatus;
+}
+
+export interface BulkUpdateVideosResponse {
+  updated_count: number;
+  videos: VideoItem[];
+}
+
 export interface ThumbnailCandidate {
   index: number;
   timestamp: number;

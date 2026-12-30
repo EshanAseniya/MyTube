@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from backend.db.libraries_repo import get_library
 from backend.db.videos_repo import (
     UNSET,
+    BulkMode,
+    BulkTaxonomyOp,
     InvalidTaxonomyReferenceError,
     MatchMode,
     SortMode,
@@ -19,6 +21,7 @@ from backend.db.videos_repo import (
     VideoRecord,
     WatchStatus,
     WatchStatusFilter,
+    bulk_update_videos,
     get_video,
     list_videos,
     set_video_thumb_path,
@@ -71,6 +74,25 @@ class VideoUpdateIn(BaseModel):
     tag_ids: list[int] | None = None
     person_ids: list[int] | None = None
     watch_status: WatchStatus | None = None
+
+
+class BulkTaxonomyOpIn(BaseModel):
+    mode: BulkMode = "add"
+    ids: list[int] = Field(default_factory=list)
+
+
+class BulkUpdateVideosIn(BaseModel):
+    video_ids: list[int] = Field(..., min_length=1)
+    tags: BulkTaxonomyOpIn | None = None
+    people: BulkTaxonomyOpIn | None = None
+    channel_id: int | None = None
+    category_id: int | None = None
+    watch_status: WatchStatus | None = None
+
+
+class BulkUpdateVideosOut(BaseModel):
+    updated_count: int
+    videos: list[VideoOut]
 
 
 class ThumbnailCandidateOut(BaseModel):
@@ -170,6 +192,63 @@ def build_videos_router(
             random_seed=random_seed,
         )
         return [_to_video_out(row) for row in list_videos(db_path, library_id, query)]
+
+    @router.post("/bulk", response_model=BulkUpdateVideosOut)
+    def api_bulk_update_videos(
+        library_id: int,
+        payload: BulkUpdateVideosIn,
+    ) -> BulkUpdateVideosOut:
+        _require_library(library_id)
+        fields = payload.model_fields_set
+        if "tags" in fields and payload.tags is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="tags cannot be null; use mode='replace' with ids=[] to clear",
+            )
+        if "people" in fields and payload.people is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="people cannot be null; use mode='replace' with ids=[] to clear",
+            )
+        if "watch_status" in fields and payload.watch_status is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="watch_status cannot be null",
+            )
+
+        tags_op = (
+            BulkTaxonomyOp(mode=payload.tags.mode, ids=tuple(payload.tags.ids))
+            if payload.tags is not None
+            else None
+        )
+        people_op = (
+            BulkTaxonomyOp(mode=payload.people.mode, ids=tuple(payload.people.ids))
+            if payload.people is not None
+            else None
+        )
+        try:
+            updated = bulk_update_videos(
+                db_path,
+                library_id,
+                payload.video_ids,
+                tags=tags_op,
+                people=people_op,
+                channel_id=payload.channel_id if "channel_id" in fields else UNSET,
+                category_id=payload.category_id if "category_id" in fields else UNSET,
+                watch_status=payload.watch_status if "watch_status" in fields else UNSET,
+            )
+        except VideoNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except (InvalidTaxonomyReferenceError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        return BulkUpdateVideosOut(
+            updated_count=len(updated),
+            videos=[_to_video_out(row) for row in updated],
+        )
 
     @router.get("/{video_id}", response_model=VideoOut)
     def api_get_video(library_id: int, video_id: int) -> VideoOut:

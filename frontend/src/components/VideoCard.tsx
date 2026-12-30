@@ -8,6 +8,9 @@ interface VideoCardProps {
   activePersonIds: number[];
   activeChannelId: number | null;
   activeCategoryId: number | null;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (videoId: number, shiftKey: boolean) => void;
   onOpenDetail: (video: VideoItem) => void;
   onFilterTag: (tagId: number) => void;
   onFilterPerson: (personId: number) => void;
@@ -49,6 +52,9 @@ export function VideoCard({
   activePersonIds,
   activeChannelId,
   activeCategoryId,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
   onOpenDetail,
   onFilterTag,
   onFilterPerson,
@@ -70,19 +76,67 @@ export function VideoCard({
     video.tags.length > 0 ||
     video.people.length > 0;
 
+  function handleCardClick(event: React.MouseEvent<HTMLElement>) {
+    if (
+      onToggleSelect &&
+      (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)
+    ) {
+      event.preventDefault();
+      onToggleSelect(video.id, event.shiftKey);
+      return;
+    }
+    onOpenDetail(video);
+  }
+
+  function handleCardKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (
+        onToggleSelect &&
+        (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)
+      ) {
+        onToggleSelect(video.id, event.shiftKey);
+      } else {
+        onOpenDetail(video);
+      }
+    }
+  }
+
+  function handlePillClick(
+    event: React.MouseEvent<HTMLButtonElement>,
+    filterFn: () => void
+  ) {
+    if (
+      onToggleSelect &&
+      (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      onToggleSelect(video.id, event.shiftKey);
+      return;
+    }
+    event.stopPropagation();
+    filterFn();
+  }
+
+  const cardClass = [
+    "video-card",
+    video.is_missing ? "video-card--missing" : "",
+    selectionMode ? "video-card--selectable" : "",
+    isSelected ? "video-card--selected" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <article
-      className={`video-card${video.is_missing ? " video-card--missing" : ""}`}
+      className={cardClass}
       title={video.file_path}
-      onClick={() => onOpenDetail(video)}
+      onClick={handleCardClick}
       role="button"
       tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpenDetail(video);
-        }
-      }}
+      aria-pressed={selectionMode ? isSelected : undefined}
+      onKeyDown={handleCardKeyDown}
     >
       <div className="video-card__media">
         {video.thumb_url && !thumbFailed ? (
@@ -97,6 +151,22 @@ export function VideoCard({
           <div className="video-card__placeholder">
             {getExtension(video.filename)}
           </div>
+        )}
+        {onToggleSelect && (
+          <button
+            type="button"
+            className={`video-card__select${isSelected ? " video-card__select--checked" : ""}`}
+            aria-label={
+              isSelected ? `Deselect ${video.title}` : `Select ${video.title}`
+            }
+            aria-pressed={isSelected}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleSelect(video.id, event.shiftKey);
+            }}
+          >
+            {isSelected ? "✓" : ""}
+          </button>
         )}
         {video.is_missing && (
           <span className="video-card__badge video-card__badge--missing">
@@ -126,10 +196,9 @@ export function VideoCard({
               <button
                 type="button"
                 className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onFilterChannel(video.channel_id!);
-                }}
+                onClick={(event) =>
+                  handlePillClick(event, () => onFilterChannel(video.channel_id!))
+                }
                 title={`Filter by channel: ${video.channel_name}`}
               >
                 {video.channel_name}
@@ -139,10 +208,11 @@ export function VideoCard({
               <button
                 type="button"
                 className={`video-pill video-pill--category${activeCategoryId === video.category_id ? " video-pill--active" : ""}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onFilterCategory(video.category_id!);
-                }}
+                onClick={(event) =>
+                  handlePillClick(event, () =>
+                    onFilterCategory(video.category_id!)
+                  )
+                }
                 title={`Filter by category: ${video.category_name}`}
               >
                 {video.category_name}
@@ -153,10 +223,9 @@ export function VideoCard({
                 key={`t-${tag.id}`}
                 type="button"
                 className={`video-pill video-pill--tag${activeTagIds.includes(tag.id) ? " video-pill--active" : ""}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onFilterTag(tag.id);
-                }}
+                onClick={(event) =>
+                  handlePillClick(event, () => onFilterTag(tag.id))
+                }
                 title={`Filter by tag: ${tag.name}`}
               >
                 #{tag.name}
@@ -167,10 +236,9 @@ export function VideoCard({
                 key={`p-${person.id}`}
                 type="button"
                 className={`video-pill video-pill--person${activePersonIds.includes(person.id) ? " video-pill--active" : ""}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onFilterPerson(person.id);
-                }}
+                onClick={(event) =>
+                  handlePillClick(event, () => onFilterPerson(person.id))
+                }
                 title={`Filter by person: ${person.name}`}
               >
                 @{person.name}
