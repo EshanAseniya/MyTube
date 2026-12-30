@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -48,12 +49,18 @@ class BinaryStatusModel(BaseModel):
 class HealthResponse(BaseModel):
     app_name: str
     status: Literal["ok"]
+    pid: int
     binaries: dict[str, BinaryStatusModel]
 
 
 class ShutdownResponse(BaseModel):
     app_name: str
     status: Literal["shutting_down"]
+
+
+class RestartResponse(BaseModel):
+    app_name: str
+    status: Literal["restarting"]
 
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
@@ -69,6 +76,7 @@ def create_app(
     player_adapter: PlayerAdapter | None = None,
     folder_picker: FolderPickerFn | None = None,
     shutdown_callback: Callable[[], None] | None = None,
+    restart_callback: Callable[[], None] | None = None,
 ) -> FastAPI:
     resolved_db = db_path if db_path is not None else get_db_path()
     init_db(resolved_db)
@@ -116,6 +124,7 @@ def create_app(
         try:
             yield
         finally:
+            scan_manager.shutdown()
             preview_queue.shutdown()
             playback_manager.shutdown()
 
@@ -124,6 +133,16 @@ def create_app(
     app.state.preview_queue = preview_queue
     app.state.playback_manager = playback_manager
     app.state.shutdown_callback = shutdown_callback
+    app.state.restart_callback = restart_callback
+
+    @app.middleware("http")
+    async def no_cache_html(request: Request, call_next):
+        response = await call_next(request)
+        content_type = response.headers.get("content-type", "")
+        if "text/html" in content_type.lower():
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -141,6 +160,7 @@ def create_app(
         return HealthResponse(
             app_name=APP_NAME,
             status="ok",
+            pid=os.getpid(),
             binaries={
                 key: BinaryStatusModel(**asdict(info))
                 for key, info in statuses.items()
@@ -162,6 +182,22 @@ def create_app(
         if callback is not None:
             background_tasks.add_task(callback)
         return ShutdownResponse(app_name=APP_NAME, status="shutting_down")
+
+    @app.post("/api/restart", response_model=RestartResponse)
+    def restart(
+        request: Request,
+        background_tasks: BackgroundTasks,
+    ) -> RestartResponse:
+        client_host = request.client.host if request.client else None
+        if client_host not in _LOOPBACK_HOSTS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Restart is only allowed from localhost.",
+            )
+        callback: Callable[[], None] | None = app.state.restart_callback
+        if callback is not None:
+            background_tasks.add_task(callback)
+        return RestartResponse(app_name=APP_NAME, status="restarting")
 
     app.include_router(build_libraries_router(resolved_db))
     encoder_status_provider = getattr(processor, "get_encoder_status", None)

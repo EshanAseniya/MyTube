@@ -33,6 +33,65 @@ def test_shutdown_endpoint_calls_callback(tmp_path: Path) -> None:
     assert called == [True]
 
 
+def test_restart_endpoint_calls_callback_and_guards_loopback(tmp_path: Path) -> None:
+    called: list[bool] = []
+    app = create_app(
+        bin_dir=tmp_path,
+        cache_dir=tmp_path / "cache",
+        db_path=tmp_path / "test.db",
+        restart_callback=lambda: called.append(True),
+    )
+    client = TestClient(app)
+    resp = client.post("/api/restart", json={})
+    assert resp.status_code == 200
+    assert resp.json() == {"app_name": APP_NAME, "status": "restarting"}
+    assert called == [True]
+
+    remote = TestClient(app, client=("192.168.1.50", 54321))
+    assert remote.post("/api/restart", json={}).status_code == 403
+
+
+def test_health_includes_pid_and_html_disables_cache(tmp_path: Path) -> None:
+    import os
+
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    (dist_dir / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+
+    app = create_app(
+        bin_dir=tmp_path,
+        cache_dir=tmp_path / "cache",
+        dist_dir=dist_dir,
+        db_path=tmp_path / "test.db",
+    )
+    client = TestClient(app)
+    health_resp = client.get("/api/health")
+    assert health_resp.status_code == 200
+    assert health_resp.json()["pid"] == os.getpid()
+
+    html_resp = client.get("/")
+    assert html_resp.status_code == 200
+    assert "no-store" in html_resp.headers.get("cache-control", "")
+
+
+def test_scan_manager_shutdown_signals_cancellation(tmp_path: Path) -> None:
+    from backend.media.scanner import ScanManager
+
+    class _DummyProcessor:
+        pass
+
+    mgr = ScanManager(
+        db_path=tmp_path / "test.db",
+        cache_dir=tmp_path / "cache",
+        processor=_DummyProcessor(),  # type: ignore[arg-type]
+    )
+    assert not mgr._cancel_event.is_set()
+    mgr.shutdown()
+    assert mgr._cancel_event.is_set()
+    with pytest.raises(RuntimeError, match="shutting down"):
+        mgr.start_scan(1)
+
+
 def test_shutdown_endpoint_rejects_non_loopback(tmp_path: Path) -> None:
     called: list[bool] = []
     app = create_app(
@@ -203,7 +262,54 @@ def test_fetch_app_window_size_enabled_disabled_and_fallback() -> None:
         assert launcher.fetch_app_window_size("127.0.0.1", 8765) == (1280, 800)
 
 
+def test_open_ui_dedicated_profile_and_window_placement(tmp_path: Path) -> None:
+    profile_dir = tmp_path / "browser-profile"
+    prefs_path = profile_dir / "Default" / "Preferences"
+    prefs_path.parent.mkdir(parents=True)
+    prefs_path.write_text(
+        json.dumps(
+            {
+                "intl": {"accept_languages": "en-US"},
+                "browser": {"window_placement": {"left": 120, "top": 80, "maximized": True}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    calls: list[list[str]] = []
+    mode = launcher.open_ui(
+        "http://127.0.0.1:8765",
+        browser_path=r"C:\Edge\msedge.exe",
+        window_size=(1440, 900),
+        screen_bounds=(1920, 1040),
+        user_data_dir=profile_dir,
+        popen_fn=lambda cmd, **_kw: calls.append(cmd),
+        webbrowser_open=lambda _url: pytest.fail("Should not fall back"),
+    )
+    assert mode == "app"
+    assert calls == [
+        [
+            r"C:\Edge\msedge.exe",
+            "--app=http://127.0.0.1:8765",
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-size=1440,900",
+        ]
+    ]
+
+    prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+    assert prefs["intl"]["accept_languages"] == "en-US"
+    placement = prefs["browser"]["window_placement"]
+    assert placement["left"] == 120
+    assert placement["top"] == 80
+    assert placement["right"] == 1560
+    assert placement["bottom"] == 980
+    assert placement["maximized"] is False
+
+
 def test_launch_passes_clamped_window_size_to_default_open_ui(tmp_path: Path) -> None:
+    profile_dir = tmp_path / "profile"
     calls: list[list[str]] = []
     with (
         patch.object(launcher, "find_app_browser", return_value=r"C:\Edge\msedge.exe"),
@@ -213,6 +319,7 @@ def test_launch_passes_clamped_window_size_to_default_open_ui(tmp_path: Path) ->
             "127.0.0.1",
             8765,
             root_dir=tmp_path,
+            profile_dir=profile_dir,
             health_fn=lambda _h, _p: ("ok", {"app_name": APP_NAME, "status": "ok"}),
             window_size_fn=lambda _h, _p: (2400, 1400),
             screen_bounds_fn=lambda: (1920, 1040),
@@ -222,6 +329,9 @@ def test_launch_passes_clamped_window_size_to_default_open_ui(tmp_path: Path) ->
         [
             r"C:\Edge\msedge.exe",
             "--app=http://127.0.0.1:8765",
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
             "--window-size=1920,1040",
         ]
     ]
@@ -299,12 +409,15 @@ def test_wait_for_health_handles_early_exit_and_conflict() -> None:
         )
 
 
-def test_stop_server_states() -> None:
+def test_stop_server_states(tmp_path: Path) -> None:
+    no_pid = tmp_path / "missing.pid"
     assert (
         launcher.stop_server(
             "127.0.0.1",
             8765,
+            pid_file=no_pid,
             health_fn=lambda _h, _p: ("down", None),
+            port_open_fn=lambda _h, _p: False,
             sleep_fn=lambda _s: None,
         )
         is False
@@ -314,11 +427,13 @@ def test_stop_server_states() -> None:
         launcher.stop_server(
             "127.0.0.1",
             8765,
+            pid_file=no_pid,
             health_fn=lambda _h, _p: ("port_conflict", None),
+            port_open_fn=lambda _h, _p: True,
             sleep_fn=lambda _s: None,
         )
 
-    states = iter([("ok", {"app_name": APP_NAME, "status": "ok"}), ("down", None)])
+    states = iter([("ok", {"app_name": APP_NAME, "status": "ok", "pid": 4321}), ("down", None)])
 
     class _FakeResp:
         status = 200
@@ -336,7 +451,10 @@ def test_stop_server_states() -> None:
         stopped = launcher.stop_server(
             "127.0.0.1",
             8765,
+            pid_file=no_pid,
             health_fn=lambda _h, _p: next(states),
+            port_open_fn=lambda _h, _p: False,
+            is_pid_running_fn=lambda _pid: False,
             sleep_fn=lambda _s: None,
         )
     assert stopped is True
@@ -344,6 +462,103 @@ def test_stop_server_states() -> None:
     req = mock_open.call_args.args[0]
     assert req.get_method() == "POST"
     assert req.full_url == "http://127.0.0.1:8765/api/shutdown"
+
+
+def test_stop_server_force_terminates_on_timeout(tmp_path: Path) -> None:
+    killed: list[int] = []
+    # Stay "ok" until terminated, then report "down" and port closed.
+    health_calls = 0
+
+    def _health(_h: str, _p: int) -> tuple[str, dict[str, object] | None]:
+        nonlocal health_calls
+        health_calls += 1
+        if killed:
+            return ("down", None)
+        return ("ok", {"app_name": APP_NAME, "status": "ok", "pid": 9876})
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    with patch("urllib.request.urlopen", return_value=_FakeResp()):
+        stopped = launcher.stop_server(
+            "127.0.0.1",
+            8765,
+            timeout=0.0,
+            force_on_timeout=True,
+            pid_file=tmp_path / "missing.pid",
+            health_fn=_health,
+            port_open_fn=lambda _h, _p: not bool(killed),
+            is_pid_running_fn=lambda _pid: not bool(killed),
+            terminate_pid_fn=lambda pid: (killed.append(pid), True)[1],
+            sleep_fn=lambda _s: None,
+        )
+    assert stopped is True
+    assert killed == [9876]
+
+
+def test_spawn_detached_restart_command_and_flags(tmp_path: Path) -> None:
+    py_path = tmp_path / ".venv" / "Scripts" / "python.exe"
+    py_path.parent.mkdir(parents=True)
+    py_path.write_bytes(b"stub")
+    captured: list[tuple[list[str], dict[str, object]]] = []
+
+    launcher.spawn_detached_restart(
+        "127.0.0.1",
+        8765,
+        old_pid=5555,
+        no_browser=True,
+        root_dir=tmp_path,
+        popen_fn=lambda cmd, **kw: captured.append((cmd, kw)),
+    )
+    assert len(captured) == 1
+    cmd, kw = captured[0]
+    assert cmd == [
+        str(py_path),
+        str(tmp_path / "scripts" / "launcher.py"),
+        "--restart",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8765",
+        "--old-pid",
+        "5555",
+        "--no-browser",
+    ]
+    assert kw["close_fds"] is True
+    if launcher.os.name == "nt":
+        assert kw["creationflags"] == (
+            launcher.CREATE_NO_WINDOW | launcher.CREATE_NEW_PROCESS_GROUP
+        )
+
+
+def test_restart_sequencing_and_cache_busting_url(tmp_path: Path) -> None:
+    events: list[str] = []
+    opened_urls: list[str] = []
+
+    result = launcher.restart(
+        "127.0.0.1",
+        8765,
+        old_pid=1234,
+        no_browser=False,
+        root_dir=tmp_path,
+        stop_fn=lambda *_a, **_kw: (events.append("stop"), True)[1],
+        health_fn=lambda _h, _p: (events.append("health_down"), ("down", None))[1],
+        port_open_fn=lambda _h, _p: (events.append("port_closed"), False)[1],
+        start_fn=lambda *_a, **_kw: (events.append("start"), object())[1],
+        wait_fn=lambda *_a, **_kw: (events.append("wait"), True)[1],
+        open_fn=lambda url: (events.append("open"), opened_urls.append(url), "app")[2],
+        sleep_fn=lambda _s: None,
+    )
+    assert result == "restarted"
+    assert events == ["stop", "health_down", "port_closed", "start", "wait", "open"]
+    assert len(opened_urls) == 1
+    assert re.match(r"^http://127\.0\.0\.1:8765/\?r=\d+$", opened_urls[0])
 
 
 def test_powershell_scripts_parse_and_shortcut_whatif_safe() -> None:

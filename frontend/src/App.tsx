@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { getHealth, shutdownServer } from "./api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getHealth, restartServer, shutdownServer } from "./api/client";
 import {
   createLibrary,
   deleteLibrary,
@@ -9,7 +9,11 @@ import {
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
 import { LibraryModal } from "./components/LibraryModal";
 import { Sidebar, type AppView } from "./components/Sidebar";
-import { useWindowSizePersistence } from "./hooks/useWindowSizePersistence";
+import { useSettings } from "./hooks/useSettings";
+import {
+  flushAppWindowSize,
+  useWindowSizePersistence,
+} from "./hooks/useWindowSizePersistence";
 import { LibraryPicker } from "./pages/LibraryPicker";
 import { LibraryView } from "./pages/LibraryView";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -21,16 +25,20 @@ import type {
 import "./App.css";
 
 const DEFAULT_APP_NAME = "MyTube";
+const RESTART_POLL_INTERVAL_MS = 350;
+const RESTART_TIMEOUT_MS = 25000;
 
 type ModalState =
   | { kind: "closed" }
   | { kind: "create" }
   | { kind: "edit"; library: Library }
   | { kind: "delete"; library: Library }
+  | { kind: "restart" }
   | { kind: "quit" };
 
 export function App() {
   useWindowSizePersistence();
+  const { settings } = useSettings();
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loadingLibraries, setLoadingLibraries] = useState(true);
@@ -43,7 +51,19 @@ export function App() {
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [deleting, setDeleting] = useState(false);
   const [quitting, setQuitting] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartFailed, setRestartFailed] = useState<string | null>(null);
   const [serverStopped, setServerStopped] = useState(false);
+  const restartTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (restartTimerRef.current !== null) {
+        window.clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadLibraries = useCallback(async () => {
     setLibrariesError(null);
@@ -140,9 +160,15 @@ export function App() {
   async function handleConfirmQuit() {
     setQuitting(true);
     try {
+      await flushAppWindowSize(settings["app.remember_window_size"]);
       await shutdownServer();
       setModal({ kind: "closed" });
       setServerStopped(true);
+      try {
+        window.close();
+      } catch {
+        // Fallback stopped screen remains visible if the browser blocks window.close().
+      }
     } catch (err: unknown) {
       setLibrariesError(
         err instanceof Error ? err.message : "Failed to stop server"
@@ -151,6 +177,94 @@ export function App() {
     } finally {
       setQuitting(false);
     }
+  }
+
+  function pollUntilRestarted(previousPid: number | undefined) {
+    const deadline = Date.now() + RESTART_TIMEOUT_MS;
+    let sawDown = false;
+
+    const tick = async () => {
+      try {
+        const resp = await getHealth();
+        const isNewProcess =
+          previousPid !== undefined &&
+          resp.pid !== undefined &&
+          resp.pid !== previousPid;
+        if (resp.status === "ok" && (sawDown || isNewProcess)) {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set("r", String(Date.now()));
+          window.location.replace(nextUrl.toString());
+          return;
+        }
+      } catch {
+        sawDown = true;
+      }
+
+      if (Date.now() >= deadline) {
+        setRestartFailed(
+          `${appName} did not come back online in time. Check mytube-server.log or relaunch via scripts/launcher.py.`
+        );
+        return;
+      }
+      restartTimerRef.current = window.setTimeout(
+        () => void tick(),
+        RESTART_POLL_INTERVAL_MS
+      );
+    };
+
+    restartTimerRef.current = window.setTimeout(
+      () => void tick(),
+      RESTART_POLL_INTERVAL_MS
+    );
+  }
+
+  async function handleConfirmRestart() {
+    setRestarting(true);
+    setRestartFailed(null);
+    const previousPid = health?.pid;
+    try {
+      await flushAppWindowSize(settings["app.remember_window_size"]);
+      await restartServer();
+      setModal({ kind: "closed" });
+      pollUntilRestarted(previousPid);
+    } catch (err: unknown) {
+      setRestarting(false);
+      setLibrariesError(
+        err instanceof Error ? err.message : "Failed to restart server"
+      );
+      setModal({ kind: "closed" });
+    }
+  }
+
+  if (restarting) {
+    return (
+      <div className="app-shell app-shell--stopped">
+        <div className="confirm-dialog app-stopped__card">
+          <h1 className="confirm-dialog__title">
+            {restartFailed ? `${appName} restart timed out` : `Restarting ${appName}…`}
+          </h1>
+          <p className="confirm-dialog__body">
+            {restartFailed ??
+              "Shutting down background workers, releasing port 8765, and starting a fresh backend server. This window will reload automatically."}
+          </p>
+          {restartFailed && (
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => {
+                  const nextUrl = new URL(window.location.href);
+                  nextUrl.searchParams.set("r", String(Date.now()));
+                  window.location.replace(nextUrl.toString());
+                }}
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   if (serverStopped) {
@@ -180,6 +294,7 @@ export function App() {
         onCreateLibrary={() => setModal({ kind: "create" })}
         onToggleHistory={handleToggleHistory}
         onOpenSettings={() => setActiveView("settings")}
+        onRequestRestart={() => setModal({ kind: "restart" })}
         onRequestQuit={() => setModal({ kind: "quit" })}
       />
 
@@ -266,6 +381,52 @@ export function App() {
                 disabled={deleting}
               >
                 {deleting ? "Deleting..." : "Delete Library"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modal.kind === "restart" && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !restarting) {
+              setModal({ kind: "closed" });
+            }
+          }}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="restart-server-title"
+          >
+            <h2 id="restart-server-title" className="confirm-dialog__title">
+              Restart {appName}?
+            </h2>
+            <p className="confirm-dialog__body">
+              This saves your window size, cleanly restarts the local {appName}{" "}
+              backend server (releasing port 8765), and reloads the app with
+              fresh state and any updated builds.
+            </p>
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setModal({ kind: "closed" })}
+                disabled={restarting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => void handleConfirmRestart()}
+                disabled={restarting}
+              >
+                {restarting ? "Restarting..." : "Restart Server"}
               </button>
             </div>
           </div>

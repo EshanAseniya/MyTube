@@ -9,12 +9,18 @@ export interface BinaryStatus {
 export interface HealthResponse {
   app_name: string;
   status: "ok";
+  pid?: number;
   binaries: Record<string, BinaryStatus>;
 }
 
 export interface ShutdownResponse {
   app_name: string;
   status: "shutting_down";
+}
+
+export interface RestartResponse {
+  app_name: string;
+  status: "restarting";
 }
 
 export interface LibraryFolder {

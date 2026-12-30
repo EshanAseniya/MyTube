@@ -16,6 +16,7 @@ interface SidebarProps {
   onCreateLibrary: () => void;
   onToggleHistory: () => void;
   onOpenSettings: () => void;
+  onRequestRestart: () => void;
   onRequestQuit: () => void;
 }
 
@@ -30,6 +31,7 @@ export function Sidebar({
   onCreateLibrary,
   onToggleHistory,
   onOpenSettings,
+  onRequestRestart,
   onRequestQuit,
 }: SidebarProps) {
   const { settings, updateSettings } = useSettings();
@@ -179,6 +181,17 @@ export function Sidebar({
               {theme === "dark" ? "Light theme" : "Dark theme"}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          className="sidebar__item sidebar__item--restart"
+          onClick={onRequestRestart}
+          title={`Restart ${appName} backend & reload UI`}
+        >
+          <span className="sidebar__icon" aria-hidden="true">
+            ↻
+          </span>
+          {!collapsed && <span className="sidebar__label">Restart</span>}
         </button>
         <button
           type="button"

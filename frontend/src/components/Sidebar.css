@@ -126,6 +126,12 @@
   font-weight: 600;
 }
 
+.sidebar__item--restart:hover:not(:disabled) {
+  background-color: var(--color-accent-subtle);
+  border-color: var(--color-accent-border);
+  color: var(--color-text);
+}
+
 .sidebar__item--danger:hover:not(:disabled) {
   background-color: var(--color-danger-bg);
   border-color: var(--color-danger-border);

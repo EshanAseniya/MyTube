@@ -9,6 +9,8 @@ APP_NAME = "MyTube"
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT_DIR / "bin"
 CACHE_DIR = ROOT_DIR / ".cache"
+APP_PROFILE_DIR = CACHE_DIR / "browser-profile"
+SERVER_PID_FILE = CACHE_DIR / "mytube-server.pid"
 DB_PATH = ROOT_DIR / "mytube.db"
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 

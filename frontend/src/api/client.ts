@@ -1,4 +1,8 @@
-import type { HealthResponse, ShutdownResponse } from "../types/models";
+import type {
+  HealthResponse,
+  RestartResponse,
+  ShutdownResponse,
+} from "../types/models";
 
 const API_BASE = "";
 
@@ -46,6 +50,13 @@ export function getHealth(): Promise<HealthResponse> {
 
 export function shutdownServer(): Promise<ShutdownResponse> {
   return apiRequest<ShutdownResponse>("/api/shutdown", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function restartServer(): Promise<RestartResponse> {
+  return apiRequest<RestartResponse>("/api/restart", {
     method: "POST",
     body: JSON.stringify({}),
   });

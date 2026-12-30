@@ -212,6 +212,7 @@ def scan_library(
     auto_seed_channel: bool | None = None,
     auto_seed_category: bool | None = None,
     on_progress: Callable[[ScanStatus], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> ScanStatus:
     """Recursively scan a library's root folders (strictly read-only).
 
@@ -261,6 +262,8 @@ def scan_library(
     unavailable_folders: list[LibraryFolderRecord] = []
 
     for folder in library.folders:
+        if cancel_event is not None and cancel_event.is_set():
+            break
         found, accessible = _walk_folder(
             folder, seen_keys=seen_disk_keys, warnings=warnings
         )
@@ -297,6 +300,25 @@ def scan_library(
 
     # Pass 1: exact path matches
     for item in discovered:
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled_status = replace(
+                status,
+                state="failed",
+                phase="cancelled",
+                processed_files=processed,
+                added=added,
+                updated=updated,
+                relinked=relinked,
+                unchanged=unchanged,
+                restored=restored,
+                thumbs_generated=thumbs_generated,
+                current_file=None,
+                warnings=tuple(warnings),
+                error="Scan cancelled due to shutdown.",
+                finished_at=_now_iso(),
+            )
+            emit(cancelled_status)
+            return cancelled_status
         existing = existing_by_key.get(item.path_key)
         if existing is None:
             unmatched_files.append(item)
@@ -407,6 +429,25 @@ def scan_library(
 
     # Pass 2: relink moved/renamed files by fingerprint, or insert new videos
     for item in unmatched_files:
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled_status = replace(
+                status,
+                state="failed",
+                phase="cancelled",
+                processed_files=processed,
+                added=added,
+                updated=updated,
+                relinked=relinked,
+                unchanged=unchanged,
+                restored=restored,
+                thumbs_generated=thumbs_generated,
+                current_file=None,
+                warnings=tuple(warnings),
+                error="Scan cancelled due to shutdown.",
+                finished_at=_now_iso(),
+            )
+            emit(cancelled_status)
+            return cancelled_status
         emit(replace(status, current_file=item.file_path.name))
         fingerprint = _safe_fingerprint(item.file_path, warnings)
         parent_name = (
@@ -593,6 +634,8 @@ class ScanManager:
         self._lock = threading.Lock()
         self._statuses: dict[int, ScanStatus] = {}
         self._threads: dict[int, threading.Thread] = {}
+        self._cancel_event = threading.Event()
+        self._shutdown = False
 
     def get_status(self, library_id: int) -> ScanStatus:
         with self._lock:
@@ -606,6 +649,8 @@ class ScanManager:
         auto_seed_category: bool | None = None,
     ) -> ScanStatus:
         with self._lock:
+            if self._shutdown:
+                raise RuntimeError("Server is shutting down.")
             existing = self._statuses.get(library_id)
             if existing is not None and existing.state == "running":
                 raise ScanAlreadyRunningError(
@@ -633,6 +678,7 @@ class ScanManager:
                     auto_seed_channel=auto_seed_channel,
                     auto_seed_category=auto_seed_category,
                     on_progress=_on_progress,
+                    cancel_event=self._cancel_event,
                 )
                 with self._lock:
                     self._statuses[library_id] = final
@@ -663,3 +709,16 @@ class ScanManager:
         if thread is not None:
             thread.join(timeout=timeout)
         return self.get_status(library_id)
+
+    def shutdown(self, timeout: float = 3.0) -> None:
+        with self._lock:
+            self._shutdown = True
+            self._cancel_event.set()
+            threads = list(self._threads.values())
+        import time
+
+        deadline = time.monotonic() + timeout
+        for thread in threads:
+            remaining = max(0.0, deadline - time.monotonic())
+            if thread.is_alive() and thread is not threading.current_thread():
+                thread.join(timeout=remaining)
