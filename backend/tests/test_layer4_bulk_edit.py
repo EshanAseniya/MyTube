@@ -36,6 +36,7 @@ class _DummyProcessor:
         *,
         duration: float | None = None,
         count: int = 5,
+        randomize: bool = False,
     ) -> ThumbnailCandidatesResult:
         return ThumbnailCandidatesResult(
             ok=False, error_code="binary_missing", error_message="unused"

@@ -53,6 +53,7 @@ class FakePickerProcessor:
         *,
         duration: float | None = None,
         count: int = 5,
+        randomize: bool = False,
     ) -> ThumbnailCandidatesResult:
         if self.missing_binaries:
             return ThumbnailCandidatesResult(

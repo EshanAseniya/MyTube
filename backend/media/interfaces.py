@@ -82,8 +82,9 @@ class MediaProcessor(Protocol):
         *,
         duration: float | None = None,
         count: int = 5,
+        randomize: bool = False,
     ) -> ThumbnailCandidatesResult:
-        """Extract evenly-spaced candidate frames into output_dir."""
+        """Extract evenly-spaced or stratified-random candidate frames into output_dir."""
         ...
 
     def generate_preview(
@@ -93,6 +94,7 @@ class MediaProcessor(Protocol):
         *,
         duration: float | None = None,
         cancel_event: threading.Event | None = None,
+        randomize: bool = False,
     ) -> PreviewResult:
         """Generate a muted stitched hover preview into output_path."""
         ...

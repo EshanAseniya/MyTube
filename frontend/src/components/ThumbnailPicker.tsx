@@ -25,7 +25,7 @@ export function ThumbnailPicker({
   onThumbnailUpdated,
 }: ThumbnailPickerProps) {
   const [candidates, setCandidates] = useState<ThumbnailCandidate[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadingMode, setLoadingMode] = useState<"even" | "random" | null>(null);
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -34,21 +34,24 @@ export function ThumbnailPicker({
     setCandidates([]);
     setSelectedIndex(null);
     setError(null);
+    setLoadingMode(null);
   }, [video.id]);
 
-  async function handleExtract() {
-    setLoading(true);
+  async function handleExtract(randomize: boolean) {
+    setLoadingMode(randomize ? "random" : "even");
     setError(null);
     setSelectedIndex(null);
     try {
-      const resp = await extractThumbnailCandidates(libraryId, video.id);
+      const resp = await extractThumbnailCandidates(libraryId, video.id, {
+        randomize,
+      });
       setCandidates(resp.candidates);
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Failed to extract candidate frames"
       );
     } finally {
-      setLoading(false);
+      setLoadingMode(null);
     }
   }
 
@@ -72,14 +75,27 @@ export function ThumbnailPicker({
     <div className="thumb-picker">
       <div className="thumb-picker__header">
         <span className="thumb-picker__title">Thumbnail Picker</span>
-        <button
-          type="button"
-          className="btn btn--secondary btn--sm"
-          onClick={() => void handleExtract()}
-          disabled={loading || video.is_missing}
-        >
-          {loading ? "Extracting..." : "Extract 5 Frames"}
-        </button>
+        <div className="thumb-picker__actions">
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => void handleExtract(false)}
+            disabled={loadingMode !== null || video.is_missing}
+          >
+            {loadingMode === "even" ? "Extracting..." : "Extract 5 Frames"}
+          </button>
+          {candidates.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => void handleExtract(true)}
+              disabled={loadingMode !== null || video.is_missing}
+              title="Extract 5 random frames across the video"
+            >
+              {loadingMode === "random" ? "Randomizing..." : "Randomize"}
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -116,7 +132,7 @@ export function ThumbnailPicker({
         </div>
       )}
 
-      {!loading && candidates.length === 0 && !error && (
+      {loadingMode === null && candidates.length === 0 && !error && (
         <p className="thumb-picker__hint">
           Extract 5 evenly-spaced frames from this video to pick a custom thumbnail.
         </p>

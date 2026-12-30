@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import random
 import subprocess
 import threading
 import time
@@ -258,21 +260,104 @@ def _thumbnail_seek_seconds(duration: float | None) -> float:
     return round(min(duration * 0.1, 30.0), 2)
 
 
+def sample_timestamps(
+    duration: float | None,
+    count: int,
+    *,
+    randomize: bool = False,
+    segment_duration: float = 0.0,
+    rng: random.Random | None = None,
+) -> list[float]:
+    if count <= 0:
+        return []
+
+    if segment_duration > 0.0:
+        if duration is None or duration <= PREVIEW_SHORT_THRESHOLD:
+            return []
+        usable = max(0.0, duration - segment_duration)
+        if usable <= 0.1:
+            return []
+        if not randomize:
+            return [
+                round(usable * (i + 0.5) / count, 2)
+                for i in range(count)
+            ]
+
+        window_start = duration * 0.05
+        window_end = duration * 0.95
+        if window_end - window_start < count * segment_duration:
+            window_start = 0.0
+            window_end = duration
+        if window_end - window_start < count * segment_duration:
+            return []
+
+        bucket_width = (window_end - window_start) / count
+        rand = rng if rng is not None else random
+        max_start = max(0.0, math.floor((duration - segment_duration) * 100) / 100)
+        timestamps: list[float] = []
+        for i in range(count):
+            bucket_start = window_start + i * bucket_width
+            bucket_end = window_start + (i + 1) * bucket_width
+            lo = math.ceil(bucket_start * 100) / 100
+            hi = min(math.floor((bucket_end - segment_duration) * 100) / 100, max_start)
+            if hi <= lo:
+                ts = min(round(bucket_start, 2), max_start)
+            else:
+                ts = round(rand.uniform(lo, hi), 2)
+                ts = max(lo, min(ts, hi))
+            timestamps.append(max(0.0, ts))
+        return timestamps
+
+    if duration is None or duration <= 0.1:
+        return [0.0 for _ in range(count)]
+
+    max_seek = max(0.0, round(duration - 0.05, 2))
+    if not randomize:
+        return [
+            max(0.0, min(round(duration * (i + 1) / (count + 1), 2), max_seek))
+            for i in range(count)
+        ]
+
+    window_start = duration * 0.05
+    window_end = min(duration * 0.95, max_seek)
+    if window_end <= window_start:
+        window_start = 0.0
+        window_end = max_seek
+    bucket_width = (window_end - window_start) / count
+    rand = rng if rng is not None else random
+    return [
+        max(
+            0.0,
+            min(
+                round(
+                    rand.uniform(
+                        window_start + i * bucket_width,
+                        window_start + (i + 1) * bucket_width,
+                    ),
+                    2,
+                ),
+                max_seek,
+            ),
+        )
+        for i in range(count)
+    ]
+
+
 def _build_preview_segment_timestamps(
     duration: float | None,
     *,
     segment_count: int = PREVIEW_SEGMENT_COUNT,
     segment_duration: float = PREVIEW_SEGMENT_DURATION,
+    randomize: bool = False,
+    rng: random.Random | None = None,
 ) -> list[float]:
-    if duration is None or duration <= PREVIEW_SHORT_THRESHOLD:
-        return []
-    usable = max(0.0, duration - segment_duration)
-    if usable <= 0.1:
-        return []
-    return [
-        round(usable * (i + 0.5) / segment_count, 2)
-        for i in range(segment_count)
-    ]
+    return sample_timestamps(
+        duration,
+        segment_count,
+        randomize=randomize,
+        segment_duration=segment_duration,
+        rng=rng,
+    )
 
 
 def _build_thumbnail_cmd(
@@ -732,6 +817,7 @@ class FFmpegMediaProcessor:
         *,
         duration: float | None = None,
         count: int = 5,
+        randomize: bool = False,
         hardware_accel: str | None = None,
     ) -> ThumbnailCandidatesResult:
         ffmpeg_path = self._get_ffmpeg()
@@ -754,14 +840,12 @@ class FFmpegMediaProcessor:
             if probed.ok:
                 resolved_duration = probed.duration
 
-        if resolved_duration is not None and resolved_duration > 0.1:
-            max_seek = max(0.0, round(resolved_duration - 0.05, 2))
-            timestamps = [
-                max(0.0, min(round(resolved_duration * (i + 1) / (count + 1), 2), max_seek))
-                for i in range(count)
-            ]
-        else:
-            timestamps = [0.0 for _ in range(count)]
+        timestamps = sample_timestamps(
+            resolved_duration,
+            count,
+            randomize=randomize,
+            segment_duration=0.0,
+        )
 
         output_dir.mkdir(parents=True, exist_ok=True)
         for old_frame in output_dir.glob("frame_*.jpg"):
@@ -946,6 +1030,7 @@ class FFmpegMediaProcessor:
         *,
         duration: float | None = None,
         cancel_event: threading.Event | None = None,
+        randomize: bool = False,
         hardware_accel: str | None = None,
         preview_quality: str | None = None,
     ) -> PreviewResult:
@@ -983,7 +1068,10 @@ class FFmpegMediaProcessor:
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
-        timestamps = _build_preview_segment_timestamps(resolved_duration)
+        timestamps = _build_preview_segment_timestamps(
+            resolved_duration,
+            randomize=randomize,
+        )
 
         attempts: list[EncoderInfo] = [primary_encoder]
         if primary_encoder.is_hardware or primary_encoder.hwaccel is not None:

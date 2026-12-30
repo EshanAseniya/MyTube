@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createTaxonomyItem } from "../api/taxonomy";
-import { updateVideo } from "../api/videos";
+import { regenerateVideoPreview, updateVideo } from "../api/videos";
 import { Modal } from "./Modal";
 import { ThumbnailPicker } from "./ThumbnailPicker";
 import type {
@@ -11,6 +11,9 @@ import type {
   WatchStatus,
 } from "../types/models";
 import "./VideoDetailDrawer.css";
+
+const HOVER_PREVIEW_DELAY_MS = 300;
+const SHORT_CLIP_THRESHOLD_SEC = 6.0;
 
 interface VideoDetailDrawerProps {
   libraryId: number;
@@ -70,17 +73,111 @@ export function VideoDetailDrawer({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [thumbFailed, setThumbFailed] = useState(false);
+  const [previewActive, setPreviewActive] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [regeneratingMode, setRegeneratingMode] = useState<
+    "even" | "random" | null
+  >(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const [newChannel, setNewChannel] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [newTag, setNewTag] = useState("");
   const [newPerson, setNewPerson] = useState("");
 
+  const isShortClip =
+    video.duration !== null && video.duration <= SHORT_CLIP_THRESHOLD_SEC;
+  const canPreview =
+    Boolean(video.preview_url) &&
+    !video.is_missing &&
+    !previewFailed &&
+    regeneratingMode === null;
+
   useEffect(() => {
     setTitleDraft(video.title);
     setError(null);
     setThumbFailed(false);
   }, [video.id, video.title, video.thumb_url]);
+
+  useEffect(() => {
+    setPreviewError(null);
+    setRegeneratingMode(null);
+  }, [video.id]);
+
+  useEffect(() => {
+    setPreviewFailed(false);
+    setPreviewReady(false);
+    setPreviewActive(false);
+  }, [video.id, video.preview_url]);
+
+  useEffect(() => {
+    if (canPreview) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      previewVideoRef.current.pause();
+    }
+    setPreviewActive(false);
+    setPreviewReady(false);
+  }, [canPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      if (previewVideoRef.current) {
+        previewVideoRef.current.pause();
+      }
+    };
+  }, []);
+
+  function handlePreviewMouseEnter() {
+    if (!canPreview) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setPreviewActive(true);
+    }, HOVER_PREVIEW_DELAY_MS);
+  }
+
+  function handlePreviewMouseLeave() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      previewVideoRef.current.pause();
+    }
+    setPreviewActive(false);
+    setPreviewReady(false);
+  }
+
+  async function handleRegeneratePreview(randomize: boolean) {
+    handlePreviewMouseLeave();
+    setRegeneratingMode(randomize ? "random" : "even");
+    setPreviewError(null);
+    try {
+      const updated = await regenerateVideoPreview(libraryId, video.id, {
+        randomize,
+      });
+      onVideoUpdated(updated);
+    } catch (err: unknown) {
+      setPreviewError(
+        err instanceof Error ? err.message : "Failed to regenerate preview"
+      );
+    } finally {
+      setRegeneratingMode(null);
+    }
+  }
 
   async function applyUpdate(payload: VideoUpdatePayload) {
     setSaving(true);
@@ -201,7 +298,11 @@ export function VideoDetailDrawer({
 
         <div className="detail-drawer__layout">
           <div className="detail-drawer__media-col">
-            <div className="detail-drawer__preview">
+            <div
+              className="detail-drawer__preview"
+              onMouseEnter={handlePreviewMouseEnter}
+              onMouseLeave={handlePreviewMouseLeave}
+            >
               {video.thumb_url && !thumbFailed ? (
                 <img
                   src={video.thumb_url}
@@ -211,6 +312,27 @@ export function VideoDetailDrawer({
                 />
               ) : (
                 <div className="detail-drawer__thumb-empty">No thumbnail</div>
+              )}
+              {previewActive && canPreview && video.preview_url && (
+                <video
+                  key={video.preview_url}
+                  ref={previewVideoRef}
+                  className={`detail-drawer__preview-video${previewReady ? " detail-drawer__preview-video--ready" : ""}`}
+                  src={video.preview_url}
+                  muted
+                  loop
+                  playsInline
+                  autoPlay
+                  preload="metadata"
+                  aria-hidden="true"
+                  onCanPlay={() => setPreviewReady(true)}
+                  onPlaying={() => setPreviewReady(true)}
+                  onError={() => {
+                    setPreviewFailed(true);
+                    setPreviewActive(false);
+                    setPreviewReady(false);
+                  }}
+                />
               )}
               {progressPercent > 0 && (
                 <div className="detail-drawer__progress">
@@ -259,6 +381,53 @@ export function VideoDetailDrawer({
               <span className="detail-drawer__playback-meta">
                 {video.is_missing ? "File missing on disk" : playMetaLabel}
               </span>
+            </div>
+
+            <div className="detail-drawer__preview-panel">
+              <div className="detail-drawer__preview-header">
+                <span className="detail-drawer__label">Hover Preview</span>
+                <div className="detail-drawer__preview-actions">
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    disabled={video.is_missing || regeneratingMode !== null}
+                    onClick={() => void handleRegeneratePreview(false)}
+                  >
+                    {regeneratingMode === "even"
+                      ? "Regenerating..."
+                      : "Regenerate Preview"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    disabled={
+                      isShortClip ||
+                      video.is_missing ||
+                      regeneratingMode !== null
+                    }
+                    title={
+                      isShortClip
+                        ? "Short clips (6s or less) already use a continuous preview"
+                        : "Generate a new hover preview from 5 random moments"
+                    }
+                    onClick={() => void handleRegeneratePreview(true)}
+                  >
+                    {regeneratingMode === "random"
+                      ? "Randomizing..."
+                      : "Randomize Preview"}
+                  </button>
+                </div>
+              </div>
+              {previewError && (
+                <div className="detail-drawer__error" role="alert">
+                  {previewError}
+                </div>
+              )}
+              <p className="detail-drawer__preview-hint">
+                {video.preview_url
+                  ? "Hover the thumbnail above to inspect the current preview."
+                  : "No preview generated yet. Regenerate to build one for this video."}
+              </p>
             </div>
 
             <ThumbnailPicker

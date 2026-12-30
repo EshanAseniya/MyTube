@@ -96,11 +96,29 @@ export function bulkUpdateVideos(
 
 export function extractThumbnailCandidates(
   libraryId: number,
-  videoId: number
+  videoId: number,
+  options?: { randomize?: boolean }
 ): Promise<ThumbnailCandidatesResponse> {
   return apiRequest<ThumbnailCandidatesResponse>(
     `/api/libraries/${libraryId}/videos/${videoId}/thumbnail/candidates`,
-    { method: "POST" }
+    {
+      method: "POST",
+      body: JSON.stringify({ randomize: Boolean(options?.randomize) }),
+    }
+  );
+}
+
+export function regenerateVideoPreview(
+  libraryId: number,
+  videoId: number,
+  options?: { randomize?: boolean }
+): Promise<VideoItem> {
+  return apiRequest<VideoItem>(
+    `/api/libraries/${libraryId}/videos/${videoId}/preview/regenerate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ randomize: Boolean(options?.randomize) }),
+    }
   );
 }
 

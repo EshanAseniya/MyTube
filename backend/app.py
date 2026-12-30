@@ -221,7 +221,14 @@ def create_app(
     app.include_router(build_scan_router(resolved_db, scan_manager))
     app.include_router(build_previews_router(resolved_db, preview_queue))
     app.include_router(build_taxonomy_router(resolved_db))
-    app.include_router(build_videos_router(resolved_db, resolved_cache, processor))
+    app.include_router(
+        build_videos_router(
+            resolved_db,
+            resolved_cache,
+            processor,
+            preview_queue=preview_queue,
+        )
+    )
     app.include_router(build_player_router(resolved_db, playback_manager))
 
     app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")

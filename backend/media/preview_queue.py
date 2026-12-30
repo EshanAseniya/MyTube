@@ -10,11 +10,12 @@ from typing import Literal
 
 from backend.db.videos_repo import (
     count_library_preview_stats,
+    get_video,
     list_videos_for_preview,
     set_video_preview_ready,
     set_video_preview_status,
 )
-from backend.media.interfaces import MediaProcessor
+from backend.media.interfaces import MediaProcessor, PreviewResult
 
 MAX_PREVIEW_WARNINGS = 20
 PreviewQueueState = Literal[
@@ -25,7 +26,7 @@ PreviewQueueState = Literal[
     "completed",
     "binary_missing",
 ]
-_CancelReason = Literal["pause", "cancel", "shutdown"]
+_CancelReason = Literal["pause", "cancel", "shutdown", "superseded"]
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,7 @@ class PreviewQueueManager:
         self._library_order: deque[int] = deque()
         self._active_events: dict[tuple[int, int], threading.Event] = {}
         self._cancel_reasons: dict[tuple[int, int], _CancelReason] = {}
+        self._single_regen_keys: set[tuple[int, int]] = set()
         self._threads: list[threading.Thread] = []
         self._shutdown = False
 
@@ -327,7 +329,9 @@ class PreviewQueueManager:
             state.skipped += skipped_now
 
             active_vids = {
-                vid for (lid, vid) in self._active_events if lid == library_id
+                vid
+                for (lid, vid) in (set(self._active_events) | self._single_regen_keys)
+                if lid == library_id
             }
             for job in to_queue:
                 if job.video_id in state.pending_ids or job.video_id in active_vids:
@@ -454,6 +458,85 @@ class PreviewQueueManager:
             remaining = max(0.0, deadline - time.monotonic())
             thread.join(timeout=remaining)
 
+    def regenerate_single_video(
+        self,
+        library_id: int,
+        video_id: int,
+        *,
+        randomize: bool = False,
+        wait_timeout: float = 15.0,
+    ) -> PreviewResult:
+        record = get_video(self._db_path, library_id, video_id)
+        if record is None:
+            return PreviewResult(
+                ok=False,
+                error_code="video_not_found",
+                error_message=f"Video {video_id} not found in library {library_id}",
+            )
+
+        file_path = Path(record.file_path)
+        if record.is_missing or not file_path.is_file():
+            return PreviewResult(
+                ok=False,
+                error_code="file_missing",
+                error_message=f"Video file not found on disk: {file_path}",
+            )
+
+        key = (library_id, video_id)
+        deadline = time.monotonic() + wait_timeout
+
+        def _remove_pending_locked(st: _LibraryQueueState | None) -> None:
+            if st is None or video_id not in st.pending_ids:
+                return
+            st.pending = deque(job for job in st.pending if job.video_id != video_id)
+            st.pending_ids.discard(video_id)
+
+        with self._cond:
+            _remove_pending_locked(self._libraries.get(library_id))
+            while key in self._single_regen_keys or key in self._active_events:
+                active_event = self._active_events.get(key)
+                if active_event is not None:
+                    self._cancel_reasons[key] = "superseded"
+                    active_event.set()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return PreviewResult(
+                        ok=False,
+                        error_code="preview_busy",
+                        error_message="Preview regeneration timed out waiting for active job",
+                    )
+                self._cond.wait(timeout=remaining)
+            _remove_pending_locked(self._libraries.get(library_id))
+            self._single_regen_keys.add(key)
+
+        try:
+            out_path = self._preview_abs_path(library_id, video_id)
+            rel_path = self._preview_rel_path(library_id, video_id)
+            result = self._processor.generate_preview(
+                file_path,
+                out_path,
+                duration=record.duration,
+                randomize=randomize,
+            )
+            if result.ok:
+                set_video_preview_ready(
+                    self._db_path,
+                    library_id=library_id,
+                    video_id=video_id,
+                    preview_path=rel_path,
+                )
+                self._cleanup_old_preview(
+                    library_id,
+                    video_id,
+                    record.preview_path,
+                    rel_path,
+                )
+            return result
+        finally:
+            with self._cond:
+                self._single_regen_keys.discard(key)
+                self._cond.notify_all()
+
     def _pop_next_job_locked(self) -> _PreviewJob | None:
         count = len(self._library_order)
         for _ in range(count):
@@ -461,6 +544,9 @@ class PreviewQueueManager:
             self._library_order.append(library_id)
             state = self._libraries.get(library_id)
             if state is None or state.paused or state.binary_missing or not state.pending:
+                continue
+            front_job = state.pending[0]
+            if (front_job.library_id, front_job.video_id) in self._single_regen_keys:
                 continue
             job = state.pending.popleft()
             state.pending_ids.discard(job.video_id)

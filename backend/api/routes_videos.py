@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -32,6 +34,9 @@ from backend.db.videos_repo import (
     update_video_metadata,
 )
 from backend.media.interfaces import MediaProcessor
+
+if TYPE_CHECKING:
+    from backend.media.preview_queue import PreviewQueueManager
 
 
 class TaxonomyRefOut(BaseModel):
@@ -114,6 +119,14 @@ class BulkUpdateVideosIn(BaseModel):
 class BulkUpdateVideosOut(BaseModel):
     updated_count: int
     videos: list[VideoOut]
+
+
+class ThumbnailCandidatesIn(BaseModel):
+    randomize: bool = False
+
+
+class PreviewRegenerateIn(BaseModel):
+    randomize: bool = False
 
 
 class ThumbnailCandidateOut(BaseModel):
@@ -206,6 +219,7 @@ def build_videos_router(
     db_path: Path,
     cache_dir: Path,
     processor: MediaProcessor,
+    preview_queue: PreviewQueueManager | None = None,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/api/libraries/{library_id}/videos",
@@ -410,6 +424,7 @@ def build_videos_router(
     def api_extract_thumbnail_candidates(
         library_id: int,
         video_id: int,
+        payload: ThumbnailCandidatesIn | None = None,
     ) -> ThumbnailCandidatesOut:
         _require_library(library_id)
         record = get_video(db_path, library_id, video_id)
@@ -419,6 +434,7 @@ def build_videos_router(
                 detail=f"Video {video_id} not found in library {library_id}",
             )
 
+        randomize = payload.randomize if payload is not None else False
         candidates_dir = (
             cache_dir / str(library_id) / "thumbs" / "candidates" / str(video_id)
         )
@@ -427,6 +443,7 @@ def build_videos_router(
             candidates_dir,
             duration=record.duration,
             count=5,
+            randomize=randomize,
         )
         if not result.ok:
             code = result.error_code
@@ -443,7 +460,7 @@ def build_videos_router(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail
             )
 
-        version_ts = int(time.time() * 1000)
+        nonce = f"{int(time.time() * 1000)}_{secrets.token_hex(4)}"
         return ThumbnailCandidatesOut(
             video_id=video_id,
             candidates=[
@@ -452,12 +469,61 @@ def build_videos_router(
                     timestamp=item.timestamp,
                     url=(
                         f"/cache/{library_id}/thumbs/candidates/{video_id}/"
-                        f"{item.output_path.name}?v={version_ts}"
+                        f"{item.output_path.name}?v={nonce}"
                     ),
                 )
                 for item in result.candidates
             ],
         )
+
+    @router.post("/{video_id}/preview/regenerate", response_model=VideoOut)
+    def api_regenerate_video_preview(
+        library_id: int,
+        video_id: int,
+        payload: PreviewRegenerateIn | None = None,
+    ) -> VideoOut:
+        _require_library(library_id)
+        if preview_queue is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail={
+                    "code": "queue_unavailable",
+                    "message": "Preview queue is not available",
+                },
+            )
+
+        randomize = payload.randomize if payload is not None else False
+        result = preview_queue.regenerate_single_video(
+            library_id,
+            video_id,
+            randomize=randomize,
+        )
+        if not result.ok:
+            code = result.error_code or "preview_failed"
+            message = result.error_message or "Failed to regenerate hover preview"
+            if code == "binary_missing":
+                http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+            elif code == "file_missing":
+                http_status = status.HTTP_409_CONFLICT
+            elif code == "video_not_found":
+                http_status = status.HTTP_404_NOT_FOUND
+            else:
+                http_status = status.HTTP_500_INTERNAL_SERVER_ERROR
+            raise HTTPException(
+                status_code=http_status,
+                detail={"code": code, "message": message},
+            )
+
+        updated = get_video(db_path, library_id, video_id)
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "video_not_found",
+                    "message": f"Video {video_id} not found in library {library_id}",
+                },
+            )
+        return _to_video_out(updated)
 
     @router.post("/{video_id}/thumbnail/select", response_model=VideoOut)
     def api_select_thumbnail_candidate(

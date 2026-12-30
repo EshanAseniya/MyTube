@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI + Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover + Persisted Library Ordering (v7 schema) & Sidebar Drag-and-Drop
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI + Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover + Persisted Library Ordering (v7 schema) & Sidebar Drag-and-Drop + Stratified Random Thumbnails/Previews, Queue-Safe Single-Video Preview Regeneration & Modal Hover Preview
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -11,13 +11,19 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **88 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **92 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors (`#hex`/`rgb()`/`rgba()`), **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Stratified Randomization, Single-Video Preview Regeneration & Modal Hover Preview Note
+- **Shared timestamp sampling (`backend/media/interfaces.py`, `backend/media/ffmpeg_processor.py`):** Added `sample_timestamps(duration, count, randomize=..., segment_duration=..., rng=...)` supporting both even spacing (`randomize=False`) and stratified random sampling across `5%–95%` (widening to `0%–100%` only if needed so non-overlapping `1.0s` preview segments never overlap or exceed EOF, while clips `<= 6.0s` or unknown duration safely stay on the continuous pass). Updated both `extract_thumbnail_candidates(..., randomize=...)` and `generate_preview(..., randomize=...)` to use it.
+- **Queue-safe single-video preview regeneration & cache-busted candidates (`backend/media/preview_queue.py`, `backend/api/routes_videos.py`, `backend/app.py`):** Added `PreviewQueueManager.regenerate_single_video()` coordinating via `_single_regen_keys` and `superseded` cancellation (never requeuing cancelled active jobs, skipping locked videos in `_pop_next_job_locked`, writing atomically via temp file + `os.replace`, bumping `preview_version`, and removing superseded `.webm` files only after success). Updated `POST /api/libraries/{id}/videos/{vid}/thumbnail/candidates` to accept `{ randomize?: boolean }` with unique `?v=<ms>_<hex>` cache-busting nonces, and added `POST /api/libraries/{id}/videos/{vid}/preview/regenerate` returning updated `VideoOut` (with `503 binary_missing`, `409 file_missing`, `404 video_not_found`).
+- **Frontend modal hover preview, preview controls & `ThumbnailPicker` randomize (`frontend/src/api/videos.ts`, `ThumbnailPicker.tsx`/`.css`, `VideoDetailDrawer.tsx`/`.css`):** Added `regenerateVideoPreview()` and optional `{ randomize }` on `extractThumbnailCandidates()`. `VideoDetailDrawer` now plays the muted looping hover preview (`300ms` intent delay, crossfade, pause/unmount cleanup on leave or close) over the 16:9 thumbnail, provides **Regenerate Preview** and **Randomize Preview** buttons (disabling **Randomize Preview** with tooltip for clips `<= 6.0s`), and propagates updates immediately to the parent grid. `ThumbnailPicker` keeps **Extract 5 Frames** even and adds a **Randomize** button once candidates are displayed.
+- **Tests:** Updated fake processors in `test_layer3_taxonomy_filters.py` and `test_layer4_bulk_edit.py` and added 4 tests in `test_layer5_previews.py` covering stratified-random bounds/non-overlap, candidate randomization + nonce uniqueness, single-video preview regenerate + `.webm` cleanup + short-clip + `404`/`409`/`503`, and active queue cancellation (**92 passed**).
 
 ## Persisted Library Ordering (v7 Schema) & Sidebar Drag-and-Drop Note
 - **SQLite v6→v7 migration (`backend/db/schema.py`):** Bumped `SCHEMA_VERSION = 7` and added idempotent nullable `libraries.sort_order INTEGER` column (existing rows without `sort_order` remain ordered by `name COLLATE NOCASE ASC, id ASC` until ordered or a new library is created).

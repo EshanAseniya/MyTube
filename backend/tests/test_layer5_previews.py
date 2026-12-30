@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import threading
 import time
 from pathlib import Path
@@ -25,11 +26,13 @@ from backend.media.ffmpeg_processor import (
     _build_thumbnail_cmd,
     build_video_encoder_args,
     probe_h264_encoder,
+    sample_timestamps,
 )
 from backend.media.interfaces import (
     EncoderInfo,
     PreviewResult,
     ProbeResult,
+    ThumbnailCandidate,
     ThumbnailCandidatesResult,
     ThumbnailResult,
 )
@@ -51,6 +54,8 @@ class FakePreviewProcessor:
         self.started_event = started_event
         self.lock = threading.Lock()
         self.calls: list[str] = []
+        self.randomize_flags: list[bool] = []
+        self.candidate_randomize_flags: list[bool] = []
         self.cancelled_calls: list[str] = []
         self.active_now = 0
         self.max_concurrent = 0
@@ -74,8 +79,31 @@ class FakePreviewProcessor:
         *,
         duration: float | None = None,
         count: int = 5,
+        randomize: bool = False,
     ) -> ThumbnailCandidatesResult:
-        return ThumbnailCandidatesResult(ok=False, error_code="unused")
+        with self.lock:
+            self.candidate_randomize_flags.append(randomize)
+        if self.binary_missing:
+            return ThumbnailCandidatesResult(
+                ok=False,
+                error_code="binary_missing",
+                error_message="ffmpeg binary not found in ./bin/ffmpeg.exe",
+            )
+        output_dir.mkdir(parents=True, exist_ok=True)
+        timestamps = sample_timestamps(
+            duration if duration is not None else 60.0,
+            count,
+            randomize=randomize,
+            segment_duration=0.0,
+        )
+        candidates: list[ThumbnailCandidate] = []
+        for idx, ts in enumerate(timestamps):
+            path = output_dir / f"frame_{idx}.jpg"
+            path.write_bytes(f"\xff\xd8\xff\xe0FRAME_{idx}_{ts}".encode("latin1"))
+            candidates.append(
+                ThumbnailCandidate(index=idx, timestamp=ts, output_path=path)
+            )
+        return ThumbnailCandidatesResult(ok=True, candidates=tuple(candidates))
 
     def generate_preview(
         self,
@@ -84,9 +112,11 @@ class FakePreviewProcessor:
         *,
         duration: float | None = None,
         cancel_event: threading.Event | None = None,
+        randomize: bool = False,
     ) -> PreviewResult:
         with self.lock:
             self.calls.append(file_path.name)
+            self.randomize_flags.append(randomize)
             self.active_now += 1
             self.max_concurrent = max(self.max_concurrent, self.active_now)
 
@@ -709,3 +739,206 @@ def test_schema_v2_to_v3_migration_adds_preview_version(tmp_path: Path) -> None:
         assert conn.execute("PRAGMA user_version;").fetchone()[0] == SCHEMA_VERSION
     finally:
         conn.close()
+
+
+def test_sample_timestamps_stratified_random_bounds_and_non_overlap() -> None:
+    # Preview mode: short/unknown clips always return empty continuous-pass list
+    for short_dur in (None, 0.0, 2.5, 6.0):
+        assert sample_timestamps(short_dur, 5, randomize=False, segment_duration=1.0) == []
+        assert sample_timestamps(short_dur, 5, randomize=True, segment_duration=1.0) == []
+
+    # Preview mode: non-overlapping 1.0s segments within EOF across varied durations
+    for dur in (6.1, 12.0, 60.0, 3600.0):
+        even_ts = sample_timestamps(dur, 5, randomize=False, segment_duration=1.0)
+        assert len(even_ts) == 5
+        assert even_ts == sorted(even_ts)
+        assert even_ts[-1] + 1.0 <= dur + 1e-9
+
+        for seed in range(25):
+            ts = sample_timestamps(
+                dur,
+                5,
+                randomize=True,
+                segment_duration=1.0,
+                rng=random.Random(seed),
+            )
+            assert len(ts) == 5
+            assert ts[0] >= 0.0
+            assert ts[-1] + 1.0 <= dur + 1e-9
+            for idx in range(4):
+                assert ts[idx + 1] - ts[idx] >= 1.0 - 1e-9
+
+    # Thumbnail mode: 5%..95% bounds & variance across seeds
+    samples_a = sample_timestamps(100.0, 5, randomize=True, segment_duration=0.0, rng=random.Random(1))
+    samples_b = sample_timestamps(100.0, 5, randomize=True, segment_duration=0.0, rng=random.Random(2))
+    assert samples_a != samples_b
+    for ts in samples_a + samples_b:
+        assert 5.0 <= ts <= 95.0
+    assert samples_a == sorted(samples_a)
+
+
+def test_thumbnail_candidates_randomize_and_cache_bust_nonces(tmp_path: Path) -> None:
+    db_path = tmp_path / "mytube.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    lib = create_library(db_path, name="Clips", folders=[str(tmp_path / "clips")])
+    vid = _seed_video(db_path, lib.id, tmp_path / "clips", "sample.mp4", duration=120.0)
+    processor = FakePreviewProcessor()
+    app = create_app(db_path=db_path, cache_dir=cache_dir, media_processor=processor)
+
+    with TestClient(app) as client:
+        r_even = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/thumbnail/candidates",
+            json={"randomize": False},
+        )
+        assert r_even.status_code == 200
+        even_urls = [c["url"] for c in r_even.json()["candidates"]]
+        assert len(even_urls) == 5
+        assert all("?v=" in url for url in even_urls)
+
+        r_rand_1 = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/thumbnail/candidates",
+            json={"randomize": True},
+        )
+        r_rand_2 = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/thumbnail/candidates",
+            json={"randomize": True},
+        )
+        assert r_rand_1.status_code == 200
+        assert r_rand_2.status_code == 200
+        rand_urls_1 = [c["url"] for c in r_rand_1.json()["candidates"]]
+        rand_urls_2 = [c["url"] for c in r_rand_2.json()["candidates"]]
+        assert rand_urls_1[0] != even_urls[0]
+        assert rand_urls_1[0] != rand_urls_2[0]
+        assert processor.candidate_randomize_flags == [False, True, True]
+
+        # Select flow and thumb_version bumping stay intact
+        sel = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/thumbnail/select",
+            json={"candidate_index": 2},
+        )
+        assert sel.status_code == 200
+        assert sel.json()["thumb_url"] is not None
+        assert "?v=" in sel.json()["thumb_url"]
+
+
+def test_single_video_preview_regenerate_and_error_codes(tmp_path: Path) -> None:
+    db_path = tmp_path / "mytube.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    lib = create_library(db_path, name="Clips", folders=[str(tmp_path / "clips")])
+    vid = _seed_video(db_path, lib.id, tmp_path / "clips", "long.mp4", duration=90.0)
+    short_vid = _seed_video(db_path, lib.id, tmp_path / "clips", "short.mp4", duration=4.5)
+    missing_vid = _seed_video(
+        db_path,
+        lib.id,
+        tmp_path / "clips",
+        "gone.mp4",
+        duration=30.0,
+        create_file=False,
+    )
+
+    # Seed legacy .webm preview that should be replaced and deleted
+    legacy_webm = cache_dir / str(lib.id) / "previews" / f"{vid}.webm"
+    legacy_webm.parent.mkdir(parents=True, exist_ok=True)
+    legacy_webm.write_bytes(b"\x1a\x45\xdf\xa3OLDWEBM")
+    set_video_preview_ready(
+        db_path,
+        library_id=lib.id,
+        video_id=vid,
+        preview_path=f"{lib.id}/previews/{vid}.webm",
+    )
+    old_version = get_video(db_path, lib.id, vid).preview_version  # type: ignore[union-attr]
+
+    processor = FakePreviewProcessor()
+    app = create_app(db_path=db_path, cache_dir=cache_dir, media_processor=processor)
+    with TestClient(app) as client:
+        # 404 video_not_found
+        r_404 = client.post(
+            f"/api/libraries/{lib.id}/videos/99999/preview/regenerate",
+            json={"randomize": True},
+        )
+        assert r_404.status_code == 404
+        assert r_404.json()["detail"]["code"] == "video_not_found"
+
+        # 409 file_missing
+        r_409 = client.post(
+            f"/api/libraries/{lib.id}/videos/{missing_vid}/preview/regenerate",
+            json={"randomize": False},
+        )
+        assert r_409.status_code == 409
+        assert r_409.json()["detail"]["code"] == "file_missing"
+
+        # Replace .webm with .mp4, bump preview_version, return fresh VideoOut
+        r_ok = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/preview/regenerate",
+            json={"randomize": True},
+        )
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["preview_status"] == "ready"
+        assert body["preview_url"].startswith(f"/cache/{lib.id}/previews/{vid}.mp4?v=")
+        assert not legacy_webm.exists()
+        assert (cache_dir / str(lib.id) / "previews" / f"{vid}.mp4").is_file()
+        new_version = get_video(db_path, lib.id, vid).preview_version  # type: ignore[union-attr]
+        assert new_version > old_version
+        assert processor.randomize_flags[-1] is True
+
+        # Short clip succeeds safely with randomize=True (continuous pass)
+        r_short = client.post(
+            f"/api/libraries/{lib.id}/videos/{short_vid}/preview/regenerate",
+            json={"randomize": True},
+        )
+        assert r_short.status_code == 200
+        assert r_short.json()["preview_url"].startswith(
+            f"/cache/{lib.id}/previews/{short_vid}.mp4?v="
+        )
+
+    # 503 binary_missing
+    missing_proc = FakePreviewProcessor(binary_missing=True)
+    app_no_bin = create_app(db_path=db_path, cache_dir=cache_dir, media_processor=missing_proc)
+    with TestClient(app_no_bin) as client:
+        r_503 = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/preview/regenerate",
+            json={"randomize": False},
+        )
+        assert r_503.status_code == 503
+        assert r_503.json()["detail"]["code"] == "binary_missing"
+
+
+def test_single_video_preview_regenerate_cancels_active_queue_job(tmp_path: Path) -> None:
+    db_path = tmp_path / "mytube.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    lib = create_library(db_path, name="Clips", folders=[str(tmp_path / "clips")])
+    vid = _seed_video(db_path, lib.id, tmp_path / "clips", "busy.mp4", duration=60.0)
+
+    started = threading.Event()
+    block = threading.Event()
+    processor = FakePreviewProcessor(started_event=started, block_event=block)
+    queue = PreviewQueueManager(
+        db_path=db_path, cache_dir=cache_dir, processor=processor
+    )
+    try:
+        queue.enqueue_library(lib.id)
+        assert started.wait(timeout=3.0)
+
+        # Release block after brief pause so the single-video call can finish after cancelling
+        def _release_soon() -> None:
+            time.sleep(0.05)
+            block.set()
+
+        releaser = threading.Thread(target=_release_soon, daemon=True)
+        releaser.start()
+
+        res = queue.regenerate_single_video(lib.id, vid, randomize=True, wait_timeout=5.0)
+        assert res.ok is True
+        assert "busy.mp4" in processor.cancelled_calls
+        assert queue.wait_for_idle(lib.id, timeout=3.0)
+        assert queue.get_status(lib.id).queued == 0
+    finally:
+        block.set()
+        queue.shutdown()
