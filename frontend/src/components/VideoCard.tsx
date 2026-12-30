@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   DefaultClickAction,
   SiblingOrderControls,
@@ -12,6 +13,14 @@ import {
 import "./VideoCard.css";
 
 const HOVER_PREVIEW_DELAY_MS = 300;
+const PILL_POPOVER_MARGIN = 12;
+
+interface PillPopoverAnchor {
+  x: number;
+  y: number;
+  cardTop: number;
+  width: number;
+}
 
 interface VideoCardProps {
   video: VideoItem;
@@ -107,9 +116,24 @@ export function VideoCard({
   const [quickEditAnchor, setQuickEditAnchor] = useState<PopoverAnchor | null>(
     null
   );
+  const [pillOverflow, setPillOverflow] = useState<{
+    overflowing: boolean;
+    hiddenCount: number;
+  }>({ overflowing: false, hiddenCount: 0 });
+  const [pillsPopoverAnchor, setPillsPopoverAnchor] =
+    useState<PillPopoverAnchor | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const pillsViewportRef = useRef<HTMLDivElement | null>(null);
+  const pillsToggleRef = useRef<HTMLButtonElement | null>(null);
+  const pillsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [pillsPopoverCoords, setPillsPopoverCoords] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  }>({ left: 0, top: 0, width: 260 });
 
   const canPreview =
     Boolean(video.preview_url) &&
@@ -217,6 +241,142 @@ export function VideoCard({
   const hasTags = video.tags.length > 0;
   const hasPills = hasChannel || hasPeople || hasCategory || hasTags;
 
+  useLayoutEffect(() => {
+    if (!hasPills) {
+      setPillOverflow((prev) =>
+        prev.overflowing || prev.hiddenCount !== 0
+          ? { overflowing: false, hiddenCount: 0 }
+          : prev
+      );
+      setPillsPopoverAnchor(null);
+      return;
+    }
+
+    const viewport = pillsViewportRef.current;
+    if (!viewport) return;
+
+    function measureOverflow() {
+      const el = pillsViewportRef.current;
+      if (!el) return;
+      const overflowing = el.scrollHeight > el.clientHeight + 2;
+      let hiddenCount = 0;
+      if (overflowing) {
+        const viewportRect = el.getBoundingClientRect();
+        const pills = el.querySelectorAll<HTMLButtonElement>(".video-pill");
+        pills.forEach((pill) => {
+          const pillRect = pill.getBoundingClientRect();
+          if (pillRect.bottom > viewportRect.bottom + 2) {
+            hiddenCount += 1;
+          }
+        });
+      }
+      setPillOverflow((prev) =>
+        prev.overflowing === overflowing && prev.hiddenCount === hiddenCount
+          ? prev
+          : { overflowing, hiddenCount }
+      );
+      if (!overflowing) {
+        setPillsPopoverAnchor(null);
+      }
+    }
+
+    measureOverflow();
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      measureOverflow();
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [hasPills, video.channel_id, video.channel_name, video.people, video.categories, video.tags]);
+
+  useLayoutEffect(() => {
+    if (!pillsPopoverAnchor) return;
+    const popoverEl = pillsPopoverRef.current;
+    const desiredWidth = Math.min(
+      Math.max(240, Math.min(pillsPopoverAnchor.width, 360)),
+      Math.max(180, window.innerWidth - PILL_POPOVER_MARGIN * 2)
+    );
+    if (!popoverEl) {
+      setPillsPopoverCoords({
+        left: pillsPopoverAnchor.x,
+        top: pillsPopoverAnchor.y,
+        width: desiredWidth,
+      });
+      return;
+    }
+    const rect = popoverEl.getBoundingClientRect();
+    const maxLeft = Math.max(
+      PILL_POPOVER_MARGIN,
+      window.innerWidth - desiredWidth - PILL_POPOVER_MARGIN
+    );
+    const left = Math.min(
+      Math.max(PILL_POPOVER_MARGIN, pillsPopoverAnchor.x),
+      maxLeft
+    );
+    let top = pillsPopoverAnchor.y;
+    if (top + rect.height + PILL_POPOVER_MARGIN > window.innerHeight) {
+      const aboveTop = pillsPopoverAnchor.cardTop - rect.height - 6;
+      if (aboveTop >= PILL_POPOVER_MARGIN) {
+        top = aboveTop;
+      } else {
+        top = Math.max(
+          PILL_POPOVER_MARGIN,
+          window.innerHeight - rect.height - PILL_POPOVER_MARGIN
+        );
+      }
+    }
+    setPillsPopoverCoords({ left, top, width: desiredWidth });
+  }, [
+    pillsPopoverAnchor,
+    video.channel_id,
+    video.channel_name,
+    video.people,
+    video.categories,
+    video.tags,
+  ]);
+
+  useEffect(() => {
+    if (!pillsPopoverAnchor) return;
+    function handleOutsideMouseDown(event: MouseEvent) {
+      const target = event.target as Node;
+      if (
+        pillsPopoverRef.current?.contains(target) ||
+        pillsToggleRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setPillsPopoverAnchor(null);
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setPillsPopoverAnchor(null);
+      }
+    }
+    function handleScroll(event: Event) {
+      if (pillsPopoverRef.current?.contains(event.target as Node)) {
+        return;
+      }
+      setPillsPopoverAnchor(null);
+    }
+    function handleResize() {
+      setPillsPopoverAnchor(null);
+    }
+    document.addEventListener("mousedown", handleOutsideMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [pillsPopoverAnchor]);
+
   function triggerDefaultAction(shiftKey: boolean, ctrlOrMeta: boolean) {
     if (onToggleSelect && (selectionMode || ctrlOrMeta || shiftKey)) {
       onToggleSelect(video.id, shiftKey);
@@ -270,6 +430,7 @@ export function VideoCard({
   function handleQuickEditClick(event: React.MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     setMenuOpen(false);
+    setPillsPopoverAnchor(null);
     if (quickEditAnchor) {
       setQuickEditAnchor(null);
       return;
@@ -277,6 +438,27 @@ export function VideoCard({
     handleMouseLeave();
     const rect = event.currentTarget.getBoundingClientRect();
     setQuickEditAnchor({ x: rect.left, y: rect.bottom + 6 });
+  }
+
+  function handleTogglePillsPopover(
+    event: React.MouseEvent<HTMLButtonElement>
+  ) {
+    event.stopPropagation();
+    setMenuOpen(false);
+    setQuickEditAnchor(null);
+    if (pillsPopoverAnchor) {
+      setPillsPopoverAnchor(null);
+      return;
+    }
+    handleMouseLeave();
+    const btnRect = event.currentTarget.getBoundingClientRect();
+    const cardRect = cardRef.current?.getBoundingClientRect() ?? btnRect;
+    setPillsPopoverAnchor({
+      x: cardRect.left,
+      y: btnRect.bottom + 6,
+      cardTop: cardRect.top,
+      width: cardRect.width,
+    });
   }
 
   const quickEditActions: QuickEditActionItem[] = [
@@ -309,7 +491,9 @@ export function VideoCard({
     video.is_missing ? "video-card--missing" : "",
     selectionMode ? "video-card--selectable" : "",
     isSelected ? "video-card--selected" : "",
-    menuOpen || quickEditAnchor ? "video-card--menu-open" : "",
+    menuOpen || quickEditAnchor || pillsPopoverAnchor
+      ? "video-card--menu-open"
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -317,6 +501,7 @@ export function VideoCard({
   return (
     <>
     <article
+      ref={cardRef}
       className={cardClass}
       onClick={handleCardClick}
       onContextMenu={handleContextMenu}
@@ -515,24 +700,25 @@ export function VideoCard({
         </div>
 
         {hasPills && (
-          <div className="video-card__pill-groups">
-            {hasChannel && (
-              <div className="video-card__pill-row">
-                <button
-                  type="button"
-                  className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
-                  onClick={(event) =>
-                    handlePillClick(event, () =>
-                      onFilterChannel(video.channel_id!)
-                    )
-                  }
-                >
-                  {video.channel_name}
-                </button>
-              </div>
-            )}
-            {hasPeople && (
-              <div className="video-card__pill-row">
+          <div className="video-card__pills-wrap">
+            <div
+              ref={pillsViewportRef}
+              className={`video-card__pills-viewport${pillOverflow.overflowing ? " video-card__pills-viewport--overflowing" : ""}`}
+            >
+              <div className="video-card__pill-list">
+                {hasChannel && (
+                  <button
+                    type="button"
+                    className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
+                    onClick={(event) =>
+                      handlePillClick(event, () =>
+                        onFilterChannel(video.channel_id!)
+                      )
+                    }
+                  >
+                    {video.channel_name}
+                  </button>
+                )}
                 {video.people.map((person) => (
                   <button
                     key={`p-${person.id}`}
@@ -545,10 +731,6 @@ export function VideoCard({
                     @{person.name}
                   </button>
                 ))}
-              </div>
-            )}
-            {hasCategory && (
-              <div className="video-card__pill-row">
                 {video.categories.map((cat) => (
                   <button
                     key={`c-${cat.id}`}
@@ -561,10 +743,6 @@ export function VideoCard({
                     {cat.name}
                   </button>
                 ))}
-              </div>
-            )}
-            {hasTags && (
-              <div className="video-card__pill-row">
                 {video.tags.map((tag) => (
                   <button
                     key={`t-${tag.id}`}
@@ -578,11 +756,146 @@ export function VideoCard({
                   </button>
                 ))}
               </div>
+            </div>
+            {pillOverflow.overflowing && (
+              <button
+                ref={pillsToggleRef}
+                type="button"
+                className="video-card__pills-toggle"
+                aria-haspopup="dialog"
+                aria-expanded={pillsPopoverAnchor !== null}
+                aria-label="Show all tags and metadata"
+                title="Show all tags and metadata"
+                onClick={handleTogglePillsPopover}
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                {pillOverflow.hiddenCount > 0
+                  ? `+${pillOverflow.hiddenCount} ▾`
+                  : "▾"}
+              </button>
             )}
           </div>
         )}
       </div>
     </article>
+    {pillsPopoverAnchor &&
+      createPortal(
+        <div
+          ref={pillsPopoverRef}
+          className="video-card-pills-popover"
+          style={{
+            left: `${pillsPopoverCoords.left}px`,
+            top: `${pillsPopoverCoords.top}px`,
+            width: `${pillsPopoverCoords.width}px`,
+          }}
+          role="dialog"
+          aria-label={`All metadata for ${video.title}`}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+            }
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          <div className="video-card-pills-popover__header">
+            <span className="video-card-pills-popover__title">
+              {video.title}
+            </span>
+            <button
+              type="button"
+              className="video-card-pills-popover__close"
+              aria-label="Close metadata popover"
+              onClick={() => setPillsPopoverAnchor(null)}
+            >
+              ×
+            </button>
+          </div>
+          <div className="video-card-pills-popover__groups">
+            {hasChannel && (
+              <div className="video-card-pills-popover__group">
+                <span className="video-card-pills-popover__label">Channel</span>
+                <div className="video-card-pills-popover__list">
+                  <button
+                    type="button"
+                    className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
+                    onClick={(event) =>
+                      handlePillClick(event, () =>
+                        onFilterChannel(video.channel_id!)
+                      )
+                    }
+                  >
+                    {video.channel_name}
+                  </button>
+                </div>
+              </div>
+            )}
+            {hasPeople && (
+              <div className="video-card-pills-popover__group">
+                <span className="video-card-pills-popover__label">People</span>
+                <div className="video-card-pills-popover__list">
+                  {video.people.map((person) => (
+                    <button
+                      key={`pop-p-${person.id}`}
+                      type="button"
+                      className={`video-pill video-pill--person${activePersonIds.includes(person.id) ? " video-pill--active" : ""}`}
+                      onClick={(event) =>
+                        handlePillClick(event, () => onFilterPerson(person.id))
+                      }
+                    >
+                      @{person.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {hasCategory && (
+              <div className="video-card-pills-popover__group">
+                <span className="video-card-pills-popover__label">
+                  Categories
+                </span>
+                <div className="video-card-pills-popover__list">
+                  {video.categories.map((cat) => (
+                    <button
+                      key={`pop-c-${cat.id}`}
+                      type="button"
+                      className={`video-pill video-pill--category${activeCategoryIds.includes(cat.id) ? " video-pill--active" : ""}`}
+                      onClick={(event) =>
+                        handlePillClick(event, () => onFilterCategory(cat.id))
+                      }
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {hasTags && (
+              <div className="video-card-pills-popover__group">
+                <span className="video-card-pills-popover__label">Tags</span>
+                <div className="video-card-pills-popover__list">
+                  {video.tags.map((tag) => (
+                    <button
+                      key={`pop-t-${tag.id}`}
+                      type="button"
+                      className={`video-pill video-pill--tag${activeTagIds.includes(tag.id) ? " video-pill--active" : ""}`}
+                      onClick={(event) =>
+                        handlePillClick(event, () => onFilterTag(tag.id))
+                      }
+                    >
+                      #{tag.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
     {quickEditAnchor && sortOrderControls && (
       <QuickEditPopover
         title={video.title}

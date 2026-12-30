@@ -22,6 +22,7 @@ import { FilterBar } from "../components/FilterBar";
 import { FolderBrowser } from "../components/FolderBrowser";
 import { HistoryDrawer } from "../components/HistoryDrawer";
 import { ManageTaxonomyModal } from "../components/ManageTaxonomyModal";
+import { Modal } from "../components/Modal";
 import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
@@ -796,8 +797,8 @@ export function LibraryView({
           : null));
 
   return (
-    <div className="library-workspace">
-      <section className="library-workspace__main">
+    <>
+      <section className="library-workspace">
         <div className="library-view">
           <div className="library-view__header">
             <div className="library-view__heading">
@@ -1118,57 +1119,55 @@ export function LibraryView({
         onMutated={handleTaxonomyMutated}
       />
 
-      {deleteConfirm.kind !== "closed" && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget && !deletingVideos) {
-              setDeleteConfirm({ kind: "closed" });
-            }
-          }}
-        >
-          <div
-            className="confirm-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="remove-missing-title"
-          >
-            <h2 id="remove-missing-title" className="confirm-dialog__title">
-              {deleteConfirm.kind === "single"
-                ? `Remove "${deleteConfirm.video.title}"?`
-                : `Clean up ${deleteConfirm.count} missing video${deleteConfirm.count === 1 ? "" : "s"}?`}
-            </h2>
-            <p className="confirm-dialog__body">
-              {deleteConfirm.kind === "single"
-                ? "This removes the missing entry and its cached metadata (tags, people, view history, thumbnail, and preview) from MyTube. Files on disk are never touched."
-                : "This removes all missing entries and their cached metadata (tags, people, view history, thumbnails, and previews) from this library. Files on disk are never touched."}
-            </p>
-            <div className="confirm-dialog__actions">
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={() => setDeleteConfirm({ kind: "closed" })}
-                disabled={deletingVideos}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger"
-                onClick={() => void handleConfirmDeleteVideos()}
-                disabled={deletingVideos}
-              >
-                {deletingVideos
-                  ? "Removing..."
-                  : deleteConfirm.kind === "single"
-                    ? "Remove Entry"
-                    : `Remove ${deleteConfirm.count} Missing`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      <Modal
+        open={deleteConfirm.kind !== "closed"}
+        onClose={() => {
+          if (!deletingVideos) {
+            setDeleteConfirm({ kind: "closed" });
+          }
+        }}
+        title={
+          deleteConfirm.kind === "single"
+            ? `Remove "${deleteConfirm.video.title}"?`
+            : deleteConfirm.kind === "all_missing"
+              ? `Clean up ${deleteConfirm.count} missing video${deleteConfirm.count === 1 ? "" : "s"}?`
+              : "Remove missing videos?"
+        }
+        size="sm"
+        closeOnBackdrop={!deletingVideos}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => setDeleteConfirm({ kind: "closed" })}
+              disabled={deletingVideos}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger btn--sm"
+              onClick={() => void handleConfirmDeleteVideos()}
+              disabled={deletingVideos}
+            >
+              {deletingVideos
+                ? "Removing..."
+                : deleteConfirm.kind === "single"
+                  ? "Remove Entry"
+                  : deleteConfirm.kind === "all_missing"
+                    ? `Remove ${deleteConfirm.count} Missing`
+                    : "Remove"}
+            </button>
+          </>
+        }
+      >
+        <p className="library-view__confirm-body">
+          {deleteConfirm.kind === "single"
+            ? "This removes the missing entry and its cached metadata (tags, people, view history, thumbnail, and preview) from MyTube. Files on disk are never touched."
+            : "This removes all missing entries and their cached metadata (tags, people, view history, thumbnails, and previews) from this library. Files on disk are never touched."}
+        </p>
+      </Modal>
+    </>
   );
 }

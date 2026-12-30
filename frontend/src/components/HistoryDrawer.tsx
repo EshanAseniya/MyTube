@@ -5,6 +5,7 @@ import {
   listViewHistory,
 } from "../api/player";
 import type { ViewHistoryEntry } from "../types/models";
+import { Modal } from "./Modal";
 import "./HistoryDrawer.css";
 
 interface HistoryDrawerProps {
@@ -76,16 +77,6 @@ export function HistoryDrawer({
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const fetchHistory = useCallback(async () => {
     setError(null);
     try {
@@ -139,66 +130,37 @@ export function HistoryDrawer({
   }
 
   return (
-    <aside
-      className="history-drawer"
-      aria-label="View history"
-    >
-      <div className="history-drawer__header">
-          <div className="history-drawer__heading-wrap">
-            <h2 className="history-drawer__heading">View History</h2>
-            <span className="history-drawer__subtitle">{libraryName}</span>
-          </div>
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={onClose}
-            aria-label="Close history drawer"
-          >
-            Close
-          </button>
-        </div>
-
-        <div className="history-drawer__toolbar">
-          <input
-            type="search"
-            className="history-drawer__search"
-            placeholder="Filter history by title..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            aria-label="Filter view history"
-          />
-          {!confirmClear ? (
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title="View History"
+        headerActions={
+          <span className="history-drawer__subtitle">{libraryName}</span>
+        }
+        size="lg"
+        ariaLabel="View history"
+      >
+        <div className="history-drawer__content">
+          <div className="history-drawer__toolbar">
+            <input
+              type="search"
+              className="history-drawer__search"
+              placeholder="Filter history by title..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Filter view history"
+            />
             <button
               type="button"
               className="btn btn--danger-ghost btn--sm"
               disabled={busy || entries.length === 0}
               onClick={() => setConfirmClear(true)}
             >
-              Clear
+              Clear History
             </button>
-          ) : (
-            <div className="history-drawer__confirm">
-              <button
-                type="button"
-                className="btn btn--danger btn--sm"
-                disabled={busy}
-                onClick={() => void handleClearAll()}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={busy}
-                onClick={() => setConfirmClear(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-        </div>
+          </div>
 
-        <div className="history-drawer__content">
           {error && (
             <div className="history-drawer__error" role="alert">
               {error}
@@ -288,6 +250,42 @@ export function HistoryDrawer({
             </ul>
           )}
         </div>
-    </aside>
+      </Modal>
+
+      <Modal
+        open={confirmClear}
+        onClose={() => {
+          if (!busy) setConfirmClear(false);
+        }}
+        title="Clear view history?"
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              disabled={busy}
+              onClick={() => setConfirmClear(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger btn--sm"
+              disabled={busy}
+              onClick={() => void handleClearAll()}
+            >
+              {busy ? "Clearing…" : "Clear History"}
+            </button>
+          </>
+        }
+      >
+        <p className="history-drawer__confirm-text">
+          This removes all playback history entries for{" "}
+          <strong>{libraryName}</strong>. Your videos and watch progress on
+          videos are not deleted from disk.
+        </p>
+      </Modal>
+    </>
   );
 }

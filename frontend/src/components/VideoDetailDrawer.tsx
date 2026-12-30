@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createTaxonomyItem } from "../api/taxonomy";
 import { updateVideo } from "../api/videos";
+import { Modal } from "./Modal";
 import { ThumbnailPicker } from "./ThumbnailPicker";
 import type {
   LibraryTaxonomy,
@@ -80,16 +81,6 @@ export function VideoDetailDrawer({
     setError(null);
     setThumbFailed(false);
   }, [video.id, video.title, video.thumb_url]);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   async function applyUpdate(payload: VideoUpdatePayload) {
     setSaving(true);
@@ -194,499 +185,496 @@ export function VideoDetailDrawer({
   }
 
   return (
-    <aside
-      className="detail-drawer"
-      aria-label="Video details"
+    <Modal
+      open
+      onClose={onClose}
+      title="Video Details"
+      size="lg"
+      ariaLabel="Video details"
     >
-      <div className="detail-drawer__header">
-          <h2 className="detail-drawer__heading">Video Details</h2>
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={onClose}
-            aria-label="Close detail drawer"
-          >
-            Close
-          </button>
-        </div>
+      <div className="detail-drawer__content">
+        {error && (
+          <div className="detail-drawer__error" role="alert">
+            {error}
+          </div>
+        )}
 
-        <div className="detail-drawer__content">
-          {error && (
-            <div className="detail-drawer__error" role="alert">
-              {error}
-            </div>
-          )}
-
-          <div className="detail-drawer__preview">
-            {video.thumb_url && !thumbFailed ? (
-              <img
-                src={video.thumb_url}
-                alt={video.title}
-                className="detail-drawer__thumb"
-                onError={() => setThumbFailed(true)}
-              />
-            ) : (
-              <div className="detail-drawer__thumb-empty">No thumbnail</div>
-            )}
-            {progressPercent > 0 && (
-              <div className="detail-drawer__progress">
-                <div
-                  className="detail-drawer__progress-fill"
-                  style={{ width: `${progressPercent}%` }}
+        <div className="detail-drawer__layout">
+          <div className="detail-drawer__media-col">
+            <div className="detail-drawer__preview">
+              {video.thumb_url && !thumbFailed ? (
+                <img
+                  src={video.thumb_url}
+                  alt={video.title}
+                  className="detail-drawer__thumb"
+                  onError={() => setThumbFailed(true)}
                 />
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="detail-drawer__thumb-empty">No thumbnail</div>
+              )}
+              {progressPercent > 0 && (
+                <div className="detail-drawer__progress">
+                  <div
+                    className="detail-drawer__progress-fill"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              )}
+            </div>
 
-          <div className="detail-drawer__playback">
-            <div className="detail-drawer__playback-actions">
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={video.is_missing || playing}
-                onClick={() => void onPlay(video, false)}
-              >
-                {playing
-                  ? "Launching mpv..."
-                  : hasSavedProgress && resumeLabel
-                    ? `▶ Resume (${resumeLabel})`
-                    : "▶ Play"}
-              </button>
-              {video.resume_position > 0 && (
+            <div className="detail-drawer__playback">
+              <div className="detail-drawer__playback-actions">
                 <button
                   type="button"
-                  className="btn btn--secondary"
+                  className="btn btn--primary"
                   disabled={video.is_missing || playing}
-                  onClick={() => void onPlay(video, true)}
+                  onClick={() => void onPlay(video, false)}
                 >
-                  ↺ Play from start
+                  {playing
+                    ? "Launching mpv..."
+                    : hasSavedProgress && resumeLabel
+                      ? `▶ Resume (${resumeLabel})`
+                      : "▶ Play"}
                 </button>
-              )}
-              {video.is_missing && onDeleteMissing && (
-                <button
-                  type="button"
-                  className="btn btn--danger-ghost btn--sm"
-                  onClick={() => onDeleteMissing(video)}
-                >
-                  Remove from Library
-                </button>
-              )}
+                {video.resume_position > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    disabled={video.is_missing || playing}
+                    onClick={() => void onPlay(video, true)}
+                  >
+                    ↺ Play from start
+                  </button>
+                )}
+                {video.is_missing && onDeleteMissing && (
+                  <button
+                    type="button"
+                    className="btn btn--danger-ghost btn--sm"
+                    onClick={() => onDeleteMissing(video)}
+                  >
+                    Remove from Library
+                  </button>
+                )}
+              </div>
+              <span className="detail-drawer__playback-meta">
+                {video.is_missing ? "File missing on disk" : playMetaLabel}
+              </span>
             </div>
-            <span className="detail-drawer__playback-meta">
-              {video.is_missing ? "File missing on disk" : playMetaLabel}
-            </span>
+
+            <ThumbnailPicker
+              libraryId={libraryId}
+              video={video}
+              onThumbnailUpdated={onVideoUpdated}
+            />
+
+            <div className="detail-drawer__tech">
+              <span className="detail-drawer__label">File Info (Read-Only)</span>
+              <dl className="detail-drawer__dl">
+                <dt>Filename</dt>
+                <dd>{video.filename}</dd>
+                <dt>Path</dt>
+                <dd className="detail-drawer__path">{video.file_path}</dd>
+                <dt>Duration</dt>
+                <dd>{formatDuration(video.duration)}</dd>
+                <dt>Resolution</dt>
+                <dd>
+                  {video.width && video.height
+                    ? `${video.width} × ${video.height}`
+                    : "Unknown"}
+                </dd>
+                <dt>Codecs</dt>
+                <dd>
+                  {[video.video_codec, video.audio_codec]
+                    .filter(Boolean)
+                    .join(" / ") || "Unknown"}
+                </dd>
+                <dt>Size</dt>
+                <dd>{formatFileSize(video.file_size)}</dd>
+              </dl>
+            </div>
           </div>
 
-          <div className="detail-drawer__field">
-            <label className="detail-drawer__label" htmlFor="detail-title-input">
-              Title
-            </label>
-            <div className="detail-drawer__inline">
-              <input
-                id="detail-title-input"
-                type="text"
-                className="detail-drawer__input"
-                value={titleDraft}
-                onChange={(event) => setTitleDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    handleSaveTitle();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--primary btn--sm"
-                onClick={handleSaveTitle}
-                disabled={saving || titleDraft.trim() === video.title || !titleDraft.trim()}
+          <div className="detail-drawer__meta-col">
+            <div className="detail-drawer__field">
+              <label className="detail-drawer__label" htmlFor="detail-title-input">
+                Title
+              </label>
+              <div className="detail-drawer__inline">
+                <input
+                  id="detail-title-input"
+                  type="text"
+                  className="detail-drawer__input"
+                  value={titleDraft}
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      handleSaveTitle();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={handleSaveTitle}
+                  disabled={saving || titleDraft.trim() === video.title || !titleDraft.trim()}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+
+            <div className="detail-drawer__field">
+              <label className="detail-drawer__label" htmlFor="detail-status-select">
+                Watch Status
+              </label>
+              <select
+                id="detail-status-select"
+                className="detail-drawer__select"
+                value={video.watch_status}
+                disabled={saving}
+                onChange={(event) =>
+                  void applyUpdate({
+                    watch_status: event.target.value as WatchStatus,
+                  })
+                }
               >
-                Save
-              </button>
+                <option value="unwatched">Unwatched</option>
+                <option value="in_progress">In Progress</option>
+                <option value="watched">Watched</option>
+              </select>
             </div>
-          </div>
 
-          <div className="detail-drawer__field">
-            <label className="detail-drawer__label" htmlFor="detail-status-select">
-              Watch Status
-            </label>
-            <select
-              id="detail-status-select"
-              className="detail-drawer__select"
-              value={video.watch_status}
-              disabled={saving}
-              onChange={(event) =>
-                void applyUpdate({
-                  watch_status: event.target.value as WatchStatus,
-                })
-              }
-            >
-              <option value="unwatched">Unwatched</option>
-              <option value="in_progress">In Progress</option>
-              <option value="watched">Watched</option>
-            </select>
-          </div>
-
-          <div className="detail-drawer__field">
-            <div className="detail-drawer__label-row">
-              <span className="detail-drawer__label">Channel</span>
-              {video.channel_id !== null && video.channel_name && (
+            <div className="detail-drawer__field">
+              <div className="detail-drawer__label-row">
+                <span className="detail-drawer__label">Channel</span>
+                {video.channel_id !== null && video.channel_name && (
+                  <button
+                    type="button"
+                    className="video-pill video-pill--channel"
+                    onClick={() => onFilterChannel(video.channel_id!)}
+                    title={`Filter grid by channel: ${video.channel_name}`}
+                  >
+                    Filter: {video.channel_name}
+                  </button>
+                )}
+              </div>
+              <select
+                className="detail-drawer__select"
+                value={video.channel_id ?? ""}
+                disabled={saving}
+                onChange={(event) =>
+                  void applyUpdate({
+                    channel_id: event.target.value
+                      ? Number(event.target.value)
+                      : null,
+                  })
+                }
+                aria-label="Assign channel"
+              >
+                <option value="">None</option>
+                {taxonomy.channels.map((ch) => (
+                  <option key={ch.id} value={ch.id}>
+                    {ch.name}
+                  </option>
+                ))}
+              </select>
+              <div className="detail-drawer__inline">
+                <input
+                  type="text"
+                  className="detail-drawer__input"
+                  placeholder="New channel name..."
+                  value={newChannel}
+                  onChange={(event) => setNewChannel(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void createAndAssign("channels", newChannel, () =>
+                        setNewChannel("")
+                      );
+                    }
+                  }}
+                />
                 <button
                   type="button"
-                  className="video-pill video-pill--channel"
-                  onClick={() => onFilterChannel(video.channel_id!)}
-                  title={`Filter grid by channel: ${video.channel_name}`}
-                >
-                  Filter: {video.channel_name}
-                </button>
-              )}
-            </div>
-            <select
-              className="detail-drawer__select"
-              value={video.channel_id ?? ""}
-              disabled={saving}
-              onChange={(event) =>
-                void applyUpdate({
-                  channel_id: event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                })
-              }
-              aria-label="Assign channel"
-            >
-              <option value="">None</option>
-              {taxonomy.channels.map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  {ch.name}
-                </option>
-              ))}
-            </select>
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="New channel name..."
-                value={newChannel}
-                onChange={(event) => setNewChannel(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+                  className="btn btn--secondary btn--sm"
+                  disabled={saving || !newChannel.trim()}
+                  onClick={() =>
                     void createAndAssign("channels", newChannel, () =>
                       setNewChannel("")
-                    );
+                    )
                   }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newChannel.trim()}
-                onClick={() =>
-                  void createAndAssign("channels", newChannel, () =>
-                    setNewChannel("")
-                  )
-                }
-              >
-                + New
-              </button>
+                >
+                  + New
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div className="detail-drawer__field">
-            <span className="detail-drawer__label">People</span>
-            <div className="detail-drawer__pill-list">
-              {video.people.length === 0 ? (
-                <span className="detail-drawer__muted">No people assigned</span>
-              ) : (
-                video.people.map((person) => (
-                  <span
-                    key={person.id}
-                    className="assigned-pill assigned-pill--person"
-                  >
-                    <button
-                      type="button"
-                      className="assigned-pill__filter"
-                      onClick={() => onFilterPerson(person.id)}
-                      title={`Filter grid by person: ${person.name}`}
+            <div className="detail-drawer__field">
+              <span className="detail-drawer__label">People</span>
+              <div className="detail-drawer__pill-list">
+                {video.people.length === 0 ? (
+                  <span className="detail-drawer__muted">No people assigned</span>
+                ) : (
+                  video.people.map((person) => (
+                    <span
+                      key={person.id}
+                      className="assigned-pill assigned-pill--person"
                     >
-                      @{person.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="assigned-pill__remove"
-                      disabled={saving}
-                      onClick={() =>
-                        void applyUpdate({
-                          person_ids: video.people
-                            .filter((item) => item.id !== person.id)
-                            .map((item) => item.id),
-                        })
-                      }
-                      aria-label={`Remove person ${person.name}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))
+                      <button
+                        type="button"
+                        className="assigned-pill__filter"
+                        onClick={() => onFilterPerson(person.id)}
+                        title={`Filter grid by person: ${person.name}`}
+                      >
+                        @{person.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="assigned-pill__remove"
+                        disabled={saving}
+                        onClick={() =>
+                          void applyUpdate({
+                            person_ids: video.people
+                              .filter((item) => item.id !== person.id)
+                              .map((item) => item.id),
+                          })
+                        }
+                        aria-label={`Remove person ${person.name}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+              {availablePeople.length > 0 && (
+                <select
+                  className="detail-drawer__select"
+                  value=""
+                  disabled={saving}
+                  onChange={(event) => {
+                    const id = Number(event.target.value);
+                    if (!id) return;
+                    void applyUpdate({
+                      person_ids: [...video.people.map((p) => p.id), id],
+                    });
+                  }}
+                  aria-label="Add existing person"
+                >
+                  <option value="">Add existing person...</option>
+                  {availablePeople.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
               )}
-            </div>
-            {availablePeople.length > 0 && (
-              <select
-                className="detail-drawer__select"
-                value=""
-                disabled={saving}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  if (!id) return;
-                  void applyUpdate({
-                    person_ids: [...video.people.map((p) => p.id), id],
-                  });
-                }}
-                aria-label="Add existing person"
-              >
-                <option value="">Add existing person...</option>
-                {availablePeople.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="Add or create person..."
-                value={newPerson}
-                onChange={(event) => setNewPerson(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+              <div className="detail-drawer__inline">
+                <input
+                  type="text"
+                  className="detail-drawer__input"
+                  placeholder="Add or create person..."
+                  value={newPerson}
+                  onChange={(event) => setNewPerson(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void createAndAssign("people", newPerson, () =>
+                        setNewPerson("")
+                      );
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  disabled={saving || !newPerson.trim()}
+                  onClick={() =>
                     void createAndAssign("people", newPerson, () =>
                       setNewPerson("")
-                    );
+                    )
                   }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newPerson.trim()}
-                onClick={() =>
-                  void createAndAssign("people", newPerson, () =>
-                    setNewPerson("")
-                  )
-                }
-              >
-                + Add
-              </button>
+                >
+                  + Add
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div className="detail-drawer__field">
-            <span className="detail-drawer__label">Categories</span>
-            <div className="detail-drawer__pill-list">
-              {video.categories.length === 0 ? (
-                <span className="detail-drawer__muted">
-                  No categories assigned
-                </span>
-              ) : (
-                video.categories.map((cat) => (
-                  <span
-                    key={cat.id}
-                    className="assigned-pill assigned-pill--category"
-                  >
-                    <button
-                      type="button"
-                      className="assigned-pill__filter"
-                      onClick={() => onFilterCategory(cat.id)}
-                      title={`Filter grid by category: ${cat.name}`}
-                    >
-                      {cat.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="assigned-pill__remove"
-                      disabled={saving}
-                      onClick={() =>
-                        void applyUpdate({
-                          category_ids: video.categories
-                            .filter((item) => item.id !== cat.id)
-                            .map((item) => item.id),
-                        })
-                      }
-                      aria-label={`Remove category ${cat.name}`}
-                    >
-                      ×
-                    </button>
+            <div className="detail-drawer__field">
+              <span className="detail-drawer__label">Categories</span>
+              <div className="detail-drawer__pill-list">
+                {video.categories.length === 0 ? (
+                  <span className="detail-drawer__muted">
+                    No categories assigned
                   </span>
-                ))
+                ) : (
+                  video.categories.map((cat) => (
+                    <span
+                      key={cat.id}
+                      className="assigned-pill assigned-pill--category"
+                    >
+                      <button
+                        type="button"
+                        className="assigned-pill__filter"
+                        onClick={() => onFilterCategory(cat.id)}
+                        title={`Filter grid by category: ${cat.name}`}
+                      >
+                        {cat.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="assigned-pill__remove"
+                        disabled={saving}
+                        onClick={() =>
+                          void applyUpdate({
+                            category_ids: video.categories
+                              .filter((item) => item.id !== cat.id)
+                              .map((item) => item.id),
+                          })
+                        }
+                        aria-label={`Remove category ${cat.name}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+              {availableCategories.length > 0 && (
+                <select
+                  className="detail-drawer__select"
+                  value=""
+                  disabled={saving}
+                  onChange={(event) => {
+                    const id = Number(event.target.value);
+                    if (!id) return;
+                    void applyUpdate({
+                      category_ids: [...video.categories.map((c) => c.id), id],
+                    });
+                  }}
+                  aria-label="Add existing category"
+                >
+                  <option value="">Add existing category...</option>
+                  {availableCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
               )}
-            </div>
-            {availableCategories.length > 0 && (
-              <select
-                className="detail-drawer__select"
-                value=""
-                disabled={saving}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  if (!id) return;
-                  void applyUpdate({
-                    category_ids: [...video.categories.map((c) => c.id), id],
-                  });
-                }}
-                aria-label="Add existing category"
-              >
-                <option value="">Add existing category...</option>
-                {availableCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="Add or create category..."
-                value={newCategory}
-                onChange={(event) => setNewCategory(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+              <div className="detail-drawer__inline">
+                <input
+                  type="text"
+                  className="detail-drawer__input"
+                  placeholder="Add or create category..."
+                  value={newCategory}
+                  onChange={(event) => setNewCategory(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void createAndAssign("categories", newCategory, () =>
+                        setNewCategory("")
+                      );
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  disabled={saving || !newCategory.trim()}
+                  onClick={() =>
                     void createAndAssign("categories", newCategory, () =>
                       setNewCategory("")
-                    );
+                    )
                   }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newCategory.trim()}
-                onClick={() =>
-                  void createAndAssign("categories", newCategory, () =>
-                    setNewCategory("")
-                  )
-                }
-              >
-                + Add
-              </button>
+                >
+                  + Add
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div className="detail-drawer__field">
-            <span className="detail-drawer__label">Tags</span>
-            <div className="detail-drawer__pill-list">
-              {video.tags.length === 0 ? (
-                <span className="detail-drawer__muted">No tags assigned</span>
-              ) : (
-                video.tags.map((tag) => (
-                  <span key={tag.id} className="assigned-pill assigned-pill--tag">
-                    <button
-                      type="button"
-                      className="assigned-pill__filter"
-                      onClick={() => onFilterTag(tag.id)}
-                      title={`Filter grid by tag: ${tag.name}`}
-                    >
-                      #{tag.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="assigned-pill__remove"
-                      disabled={saving}
-                      onClick={() =>
-                        void applyUpdate({
-                          tag_ids: video.tags
-                            .filter((item) => item.id !== tag.id)
-                            .map((item) => item.id),
-                        })
-                      }
-                      aria-label={`Remove tag ${tag.name}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))
+            <div className="detail-drawer__field">
+              <span className="detail-drawer__label">Tags</span>
+              <div className="detail-drawer__pill-list">
+                {video.tags.length === 0 ? (
+                  <span className="detail-drawer__muted">No tags assigned</span>
+                ) : (
+                  video.tags.map((tag) => (
+                    <span key={tag.id} className="assigned-pill assigned-pill--tag">
+                      <button
+                        type="button"
+                        className="assigned-pill__filter"
+                        onClick={() => onFilterTag(tag.id)}
+                        title={`Filter grid by tag: ${tag.name}`}
+                      >
+                        #{tag.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="assigned-pill__remove"
+                        disabled={saving}
+                        onClick={() =>
+                          void applyUpdate({
+                            tag_ids: video.tags
+                              .filter((item) => item.id !== tag.id)
+                              .map((item) => item.id),
+                          })
+                        }
+                        aria-label={`Remove tag ${tag.name}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+              {availableTags.length > 0 && (
+                <select
+                  className="detail-drawer__select"
+                  value=""
+                  disabled={saving}
+                  onChange={(event) => {
+                    const id = Number(event.target.value);
+                    if (!id) return;
+                    void applyUpdate({
+                      tag_ids: [...video.tags.map((t) => t.id), id],
+                    });
+                  }}
+                  aria-label="Add existing tag"
+                >
+                  <option value="">Add existing tag...</option>
+                  {availableTags.map((tag) => (
+                    <option key={tag.id} value={tag.id}>
+                      {tag.name}
+                    </option>
+                  ))}
+                </select>
               )}
-            </div>
-            {availableTags.length > 0 && (
-              <select
-                className="detail-drawer__select"
-                value=""
-                disabled={saving}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  if (!id) return;
-                  void applyUpdate({
-                    tag_ids: [...video.tags.map((t) => t.id), id],
-                  });
-                }}
-                aria-label="Add existing tag"
-              >
-                <option value="">Add existing tag...</option>
-                {availableTags.map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="Add or create tag..."
-                value={newTag}
-                onChange={(event) => setNewTag(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    void createAndAssign("tags", newTag, () => setNewTag(""));
+              <div className="detail-drawer__inline">
+                <input
+                  type="text"
+                  className="detail-drawer__input"
+                  placeholder="Add or create tag..."
+                  value={newTag}
+                  onChange={(event) => setNewTag(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void createAndAssign("tags", newTag, () => setNewTag(""));
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  disabled={saving || !newTag.trim()}
+                  onClick={() =>
+                    void createAndAssign("tags", newTag, () => setNewTag(""))
                   }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newTag.trim()}
-                onClick={() =>
-                  void createAndAssign("tags", newTag, () => setNewTag(""))
-                }
-              >
-                + Add
-              </button>
+                >
+                  + Add
+                </button>
+              </div>
             </div>
-          </div>
-
-          <ThumbnailPicker
-            libraryId={libraryId}
-            video={video}
-            onThumbnailUpdated={onVideoUpdated}
-          />
-
-          <div className="detail-drawer__tech">
-            <span className="detail-drawer__label">File Info (Read-Only)</span>
-            <dl className="detail-drawer__dl">
-              <dt>Filename</dt>
-              <dd>{video.filename}</dd>
-              <dt>Path</dt>
-              <dd className="detail-drawer__path">{video.file_path}</dd>
-              <dt>Duration</dt>
-              <dd>{formatDuration(video.duration)}</dd>
-              <dt>Resolution</dt>
-              <dd>
-                {video.width && video.height
-                  ? `${video.width} × ${video.height}`
-                  : "Unknown"}
-              </dd>
-              <dt>Codecs</dt>
-              <dd>
-                {[video.video_codec, video.audio_codec]
-                  .filter(Boolean)
-                  .join(" / ") || "Unknown"}
-              </dd>
-              <dt>Size</dt>
-              <dd>{formatFileSize(video.file_size)}</dd>
-            </dl>
           </div>
         </div>
-    </aside>
+      </div>
+    </Modal>
   );
 }

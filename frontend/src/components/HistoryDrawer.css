@@ -1,52 +1,19 @@
-.history-drawer {
-  width: clamp(320px, 34vw, var(--drawer-width));
-  flex-shrink: 0;
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background-color: var(--color-surface);
-  border-left: 1px solid var(--color-border-strong);
-  overflow: hidden;
-}
-
-.history-drawer__header {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.history-drawer__heading-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.history-drawer__heading {
-  margin: 0;
-  font-size: var(--text-lg);
-}
-
 .history-drawer__subtitle {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .history-drawer__toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .history-drawer__search {
   flex: 1;
-  min-width: 0;
+  min-width: 12rem;
   min-height: var(--btn-min-height);
   padding: var(--control-padding-y) var(--control-padding-x);
   background-color: var(--color-surface-elevated);
@@ -62,17 +29,14 @@
   border-color: var(--color-accent);
 }
 
-.history-drawer__confirm {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.history-drawer__confirm-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
 }
 
 .history-drawer__content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-4) var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

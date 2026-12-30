@@ -1,13 +1,7 @@
 .library-workspace {
   flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-
-.library-workspace__main {
-  flex: 1;
   min-width: 0;
+  min-height: 0;
   height: 100%;
   overflow-y: auto;
   padding: var(--space-5) var(--space-6);
@@ -205,4 +199,11 @@
 .library-view__empty-desc {
   margin: 0;
   font-size: var(--text-sm);
+}
+
+.library-view__confirm-body {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
 }

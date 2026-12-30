@@ -55,7 +55,9 @@
   --scrollbar-size: 8px;
   --app-min-width: 760px;
   --app-min-height: 480px;
+  --z-popover: 120;
   --z-modal: 200;
+  --mask-fade-bottom: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
 }
 
 *,

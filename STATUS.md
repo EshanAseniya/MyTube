@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema) + Decoupled `FolderBrowser` / `FolderCard` UI + Multi-Category Support (v6 schema) & FilterBar Channel/Category Chips + Reusable `Modal` Component & Taxonomy Delete/Prune UI + Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -18,6 +18,11 @@
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Modal Conversion (`VideoDetail` / `History`) & `VideoCard` Pill Overflow Popover Note
+- **Theme tokens (`frontend/src/themes/tokens.css`):** Added `--z-popover: 120` (below `--z-modal: 200`) and `--mask-fade-bottom` for alpha-channel bottom pill fading that adapts cleanly across `dark` / `light`, hover, and selected card surfaces with zero hardcoded colors outside `themes/`.
+- **Shared `Modal` conversion (`VideoDetailDrawer.tsx`/`.css`, `HistoryDrawer.tsx`/`.css`, `LibraryView.tsx`/`.css`):** Converted `VideoDetailDrawer` (keeping its export name and adding a responsive two-column layout at `>= 720px` with `min-width: 0` inputs for `130%` font scale) and `HistoryDrawer` (keeping library subtitle in `headerActions`) onto `<Modal size="lg">`. Removed their standalone `Escape` listeners so `Modal`'s module-level stack controls closing and focus trapping, converted both **Clear History** and **Remove Missing** confirmations to stacked `<Modal size="sm">` dialogs (eliminating the old `z-index: 100 < 200` backdrop conflict), and removed docked right-side flex rules in `LibraryView.css` so the video grid keeps full width without shifting.
+- **`VideoCard` pill height cap & overflow popover (`VideoCard.tsx`/`.css`):** Consolidated taxonomy pills into a single wrapping `.video-card__pill-list` in **Channel → People → Category → Tags** order inside an overflow-clipped inner viewport (`max-height: calc(var(--pill-min-height) * 2 + 0.9em)` — never clipping `.video-card`, `⋯` menu, or `QuickEditPopover`). Uses `useLayoutEffect` + `ResizeObserver` to detect overflow across `85%`–`130%` font scale and `2`–`8` grid columns, applying `mask-image: var(--mask-fade-bottom)` and an absolutely positioned `+N ▾` toggle button only when overflowing. Clicking the toggle stops propagation and opens a viewport-clamped portal popover showing all pills grouped in **Channel → People → Category → Tags** order; clicking outside, pressing `Escape`, resizing, or scrolling any ancestor closes it cleanly without affecting row height.
 
 ## Reusable `Modal` Component & Taxonomy Delete/Prune Note
 - **Backend prune-unused endpoint (`backend/db/taxonomy_repo.py`, `backend/api/routes_taxonomy.py`):** Confirmed `video_count` is computed strictly per `library_id` across all 4 types (`video_tags`, `video_people`, `videos.channel_id`, `video_categories`) and per-item `DELETE` re-syncs `videos_fts` for affected videos. Added `PruneUnusedResult` + `prune_unused_taxonomy(db_path, library_id, kind=None)` and `DELETE /api/libraries/{library_id}/taxonomy/unused` (optional `?kind=`) returning `{ deleted_counts: { tags, people, channels, categories }, total_deleted }`.
