@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS libraries (
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     auto_seed_channel INTEGER NOT NULL DEFAULT 0,
     auto_seed_category INTEGER NOT NULL DEFAULT 0,
+    view_mode TEXT NOT NULL DEFAULT 'flat',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -82,6 +83,7 @@ CREATE TABLE IF NOT EXISTS videos (
     preview_path TEXT,
     preview_version INTEGER NOT NULL DEFAULT 1,
     preview_status TEXT NOT NULL DEFAULT 'pending',
+    sort_order INTEGER,
     resume_position REAL NOT NULL DEFAULT 0,
     watch_count INTEGER NOT NULL DEFAULT 0,
     watch_status TEXT NOT NULL DEFAULT 'unwatched'
@@ -182,6 +184,32 @@ CREATE TABLE IF NOT EXISTS app_settings (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS folder_metadata (
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    root_folder_id INTEGER NOT NULL,
+    relative_path TEXT NOT NULL COLLATE NOCASE,
+    display_name TEXT,
+    sort_order INTEGER,
+    cover_video_id INTEGER,
+    node_type TEXT NOT NULL DEFAULT 'folder',
+    extra_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (library_id, root_folder_id, relative_path),
+    FOREIGN KEY (root_folder_id, library_id)
+        REFERENCES library_folders(id, library_id) ON DELETE CASCADE,
+    FOREIGN KEY (cover_video_id, library_id)
+        REFERENCES videos(id, library_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_videos_before_delete_folder_cover
+BEFORE DELETE ON videos
+BEGIN
+    UPDATE folder_metadata
+    SET cover_video_id = NULL
+    WHERE library_id = OLD.library_id AND cover_video_id = OLD.id;
+END;
+
 CREATE INDEX IF NOT EXISTS idx_library_folders_library
     ON library_folders(library_id);
 CREATE INDEX IF NOT EXISTS idx_channels_library
@@ -206,6 +234,8 @@ CREATE INDEX IF NOT EXISTS idx_video_people_library_person
     ON video_people(library_id, person_id);
 CREATE INDEX IF NOT EXISTS idx_view_history_library_started
     ON view_history(library_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_folder_metadata_library_root
+    ON folder_metadata(library_id, root_folder_id);
 """
 
 
@@ -228,6 +258,14 @@ def init_connection(conn: sqlite3.Connection) -> None:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
     elif version < SCHEMA_VERSION:
+        lib_cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(libraries);").fetchall()
+        }
+        if "view_mode" not in lib_cols:
+            conn.execute(
+                "ALTER TABLE libraries ADD COLUMN view_mode TEXT NOT NULL DEFAULT 'flat';"
+            )
         cols = {
             str(row["name"])
             for row in conn.execute("PRAGMA table_info(videos);").fetchall()
@@ -240,6 +278,10 @@ def init_connection(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "ALTER TABLE videos ADD COLUMN preview_version INTEGER NOT NULL DEFAULT 1;"
             )
+        if "sort_order" not in cols:
+            conn.execute(
+                "ALTER TABLE videos ADD COLUMN sort_order INTEGER;"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS app_settings (
@@ -247,6 +289,44 @@ def init_connection(conn: sqlite3.Connection) -> None:
                 value_json TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS folder_metadata (
+                library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+                root_folder_id INTEGER NOT NULL,
+                relative_path TEXT NOT NULL COLLATE NOCASE,
+                display_name TEXT,
+                sort_order INTEGER,
+                cover_video_id INTEGER,
+                node_type TEXT NOT NULL DEFAULT 'folder',
+                extra_json TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (library_id, root_folder_id, relative_path),
+                FOREIGN KEY (root_folder_id, library_id)
+                    REFERENCES library_folders(id, library_id) ON DELETE CASCADE,
+                FOREIGN KEY (cover_video_id, library_id)
+                    REFERENCES videos(id, library_id)
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_videos_before_delete_folder_cover
+            BEFORE DELETE ON videos
+            BEGIN
+                UPDATE folder_metadata
+                SET cover_video_id = NULL
+                WHERE library_id = OLD.library_id AND cover_video_id = OLD.id;
+            END;
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_folder_metadata_library_root
+                ON folder_metadata(library_id, root_folder_id);
             """
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")

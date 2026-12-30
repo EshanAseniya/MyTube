@@ -27,6 +27,7 @@ from backend.db.videos_repo import (
     delete_video,
     get_video,
     list_videos,
+    reorder_videos,
     set_video_thumb_path,
     update_video_metadata,
 )
@@ -61,6 +62,7 @@ class VideoOut(BaseModel):
     thumb_url: str | None
     preview_url: str | None
     preview_status: str
+    sort_order: int | None
     resume_position: float
     watch_count: int
     watch_status: str
@@ -77,6 +79,23 @@ class VideoUpdateIn(BaseModel):
     tag_ids: list[int] | None = None
     person_ids: list[int] | None = None
     watch_status: WatchStatus | None = None
+    sort_order: int | None = None
+
+
+class VideoOrderItemIn(BaseModel):
+    video_id: int
+    sort_order: int | None = None
+
+
+class ReorderVideosIn(BaseModel):
+    ordered_video_ids: list[int] | None = None
+    items: list[VideoOrderItemIn] | None = None
+    reset_video_ids: list[int] | None = None
+
+
+class ReorderVideosOut(BaseModel):
+    updated_count: int
+    videos: list[VideoOut]
 
 
 class BulkTaxonomyOpIn(BaseModel):
@@ -174,6 +193,7 @@ def _to_video_out(record: VideoRecord) -> VideoOut:
         thumb_url=thumb_url,
         preview_url=preview_url,
         preview_status=record.preview_status,
+        sort_order=record.sort_order,
         resume_position=record.resume_position,
         watch_count=record.watch_count,
         watch_status=record.watch_status,
@@ -285,6 +305,37 @@ def build_videos_router(
             videos=[_to_video_out(row) for row in updated],
         )
 
+    @router.put("/order", response_model=ReorderVideosOut)
+    def api_reorder_videos(
+        library_id: int,
+        payload: ReorderVideosIn,
+    ) -> ReorderVideosOut:
+        _require_library(library_id)
+        try:
+            updated = reorder_videos(
+                db_path,
+                library_id,
+                ordered_video_ids=payload.ordered_video_ids,
+                items=(
+                    [(item.video_id, item.sort_order) for item in payload.items]
+                    if payload.items is not None
+                    else None
+                ),
+                reset_video_ids=payload.reset_video_ids,
+            )
+        except VideoNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        return ReorderVideosOut(
+            updated_count=len(updated),
+            videos=[_to_video_out(row) for row in updated],
+        )
+
     @router.get("/{video_id}", response_model=VideoOut)
     def api_get_video(library_id: int, video_id: int) -> VideoOut:
         _require_library(library_id)
@@ -315,6 +366,7 @@ def build_videos_router(
                 tag_ids=payload.tag_ids if "tag_ids" in fields else UNSET,
                 person_ids=payload.person_ids if "person_ids" in fields else UNSET,
                 watch_status=payload.watch_status if "watch_status" in fields else UNSET,
+                sort_order=payload.sort_order if "sort_order" in fields else UNSET,
             )
         except VideoNotFoundError as exc:
             raise HTTPException(

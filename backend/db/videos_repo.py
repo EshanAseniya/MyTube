@@ -128,6 +128,7 @@ class VideoRecord:
     updated_at: str
     tags: tuple[TaxonomyRef, ...] = ()
     people: tuple[TaxonomyRef, ...] = ()
+    sort_order: int | None = None
 
 
 def _now_iso() -> str:
@@ -685,6 +686,7 @@ def _row_to_video_record(
         preview_path=str(row["preview_path"]) if row["preview_path"] is not None else None,
         preview_version=int(row["preview_version"]),
         preview_status=str(row["preview_status"]),
+        sort_order=int(row["sort_order"]) if row["sort_order"] is not None else None,
         resume_position=float(row["resume_position"]),
         watch_count=int(row["watch_count"]),
         watch_status=str(row["watch_status"]),
@@ -770,6 +772,7 @@ _VIDEO_SELECT_FROM = """
         v.preview_path,
         v.preview_version,
         v.preview_status,
+        v.sort_order,
         v.resume_position,
         v.watch_count,
         v.watch_status,
@@ -1153,6 +1156,7 @@ def update_video_metadata(
     tag_ids: object = UNSET,
     person_ids: object = UNSET,
     watch_status: object = UNSET,
+    sort_order: object = UNSET,
 ) -> VideoRecord:
     now = _now_iso()
     conn = connect(db_path)
@@ -1160,7 +1164,7 @@ def update_video_metadata(
         with conn:
             current = conn.execute(
                 """
-                SELECT title, channel_id, category_id, watch_status
+                SELECT title, channel_id, category_id, watch_status, sort_order
                 FROM videos
                 WHERE library_id = ? AND id = ?
                 """,
@@ -1212,6 +1216,19 @@ def update_video_metadata(
                     raise ValueError(f"Invalid watch status: {watch_status!r}")
                 new_watch_status = watch_status
 
+            new_sort_order: int | None = (
+                int(current["sort_order"])
+                if current["sort_order"] is not None
+                else None
+            )
+            if sort_order is not UNSET:
+                if sort_order is None:
+                    new_sort_order = None
+                elif isinstance(sort_order, bool) or not isinstance(sort_order, int):
+                    raise ValueError(f"Invalid sort_order: {sort_order!r}")
+                else:
+                    new_sort_order = sort_order
+
             if tag_ids is not UNSET:
                 deduped_tags = _dedupe_ids(tag_ids)  # type: ignore[arg-type]
                 _verify_multi_refs(conn, "tags", library_id, deduped_tags)
@@ -1251,6 +1268,7 @@ def update_video_metadata(
                     channel_id = ?,
                     category_id = ?,
                     watch_status = ?,
+                    sort_order = ?,
                     updated_at = ?
                 WHERE library_id = ? AND id = ?
                 """,
@@ -1259,6 +1277,7 @@ def update_video_metadata(
                     new_channel_id,
                     new_category_id,
                     new_watch_status,
+                    new_sort_order,
                     now,
                     library_id,
                     video_id,
@@ -1269,6 +1288,76 @@ def update_video_metadata(
         updated = _get_video_on_conn(conn, library_id, video_id)
         assert updated is not None
         return updated
+    finally:
+        conn.close()
+
+
+def reorder_videos(
+    db_path: Path,
+    library_id: int,
+    *,
+    ordered_video_ids: list[int] | tuple[int, ...] | None = None,
+    items: list[tuple[int, int | None]] | None = None,
+    reset_video_ids: list[int] | tuple[int, ...] | None = None,
+) -> list[VideoRecord]:
+    """Bulk-set or reset videos.sort_order inside a single SQLite transaction."""
+    modes = sum(
+        1
+        for val in (ordered_video_ids, items, reset_video_ids)
+        if val is not None
+    )
+    if modes != 1:
+        raise ValueError(
+            "Provide exactly one of ordered_video_ids, items, or reset_video_ids"
+        )
+
+    assignments: list[tuple[int, int | None]] = []
+    if ordered_video_ids is not None:
+        deduped = _dedupe_ids(ordered_video_ids)
+        if not deduped:
+            raise ValueError("ordered_video_ids cannot be empty")
+        assignments = [(vid, idx) for idx, vid in enumerate(deduped)]
+    elif items is not None:
+        if not items:
+            raise ValueError("items cannot be empty")
+        seen: set[int] = set()
+        for vid, order in items:
+            int_vid = int(vid)
+            if int_vid in seen:
+                continue
+            if order is not None and (isinstance(order, bool) or not isinstance(order, int)):
+                raise ValueError(f"Invalid sort_order: {order!r}")
+            seen.add(int_vid)
+            assignments.append((int_vid, order))
+    else:
+        assert reset_video_ids is not None
+        deduped = _dedupe_ids(reset_video_ids)
+        if not deduped:
+            raise ValueError("reset_video_ids cannot be empty")
+        assignments = [(vid, None) for vid in deduped]
+
+    target_ids = [vid for vid, _ in assignments]
+    now = _now_iso()
+    conn = connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _verify_videos_in_library(conn, library_id, target_ids)
+            conn.executemany(
+                """
+                UPDATE videos
+                SET sort_order = ?, updated_at = ?
+                WHERE library_id = ? AND id = ?
+                """,
+                [(order, now, library_id, vid) for vid, order in assignments],
+            )
+            updated = _get_videos_by_ids_on_conn(conn, library_id, target_ids)
+            conn.commit()
+            return updated
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
     finally:
         conn.close()
 

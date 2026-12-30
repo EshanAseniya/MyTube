@@ -10,6 +10,7 @@ from backend.db.libraries_repo import (
     LibraryConflictError,
     LibraryNotFoundError,
     LibraryRecord,
+    ViewMode,
     create_library,
     delete_library,
     get_library,
@@ -30,6 +31,7 @@ class LibraryOut(BaseModel):
     name: str
     auto_seed_channel: bool
     auto_seed_category: bool
+    view_mode: str
     folders: list[LibraryFolderOut]
     video_count: int
     missing_count: int
@@ -42,6 +44,7 @@ class LibraryCreateIn(BaseModel):
     folders: list[str] = Field(default_factory=list)
     auto_seed_channel: bool = False
     auto_seed_category: bool = False
+    view_mode: ViewMode = "flat"
 
     @field_validator("name")
     @classmethod
@@ -57,6 +60,7 @@ class LibraryUpdateIn(BaseModel):
     folders: list[str] | None = None
     auto_seed_channel: bool | None = None
     auto_seed_category: bool | None = None
+    view_mode: ViewMode | None = None
 
     @field_validator("name")
     @classmethod
@@ -75,6 +79,7 @@ def _to_library_out(record: LibraryRecord) -> LibraryOut:
         name=record.name,
         auto_seed_channel=record.auto_seed_channel,
         auto_seed_category=record.auto_seed_category,
+        view_mode=record.view_mode,
         folders=[LibraryFolderOut(**asdict(folder)) for folder in record.folders],
         video_count=record.video_count,
         missing_count=record.missing_count,
@@ -99,10 +104,15 @@ def build_libraries_router(db_path: Path) -> APIRouter:
                 folders=payload.folders,
                 auto_seed_channel=payload.auto_seed_channel,
                 auto_seed_category=payload.auto_seed_category,
+                view_mode=payload.view_mode,
             )
         except LibraryConflictError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
             ) from exc
         return _to_library_out(record)
 
@@ -126,6 +136,7 @@ def build_libraries_router(db_path: Path) -> APIRouter:
                 folders=payload.folders,
                 auto_seed_channel=payload.auto_seed_channel,
                 auto_seed_category=payload.auto_seed_category,
+                view_mode=payload.view_mode,
             )
         except LibraryNotFoundError as exc:
             raise HTTPException(
@@ -134,6 +145,10 @@ def build_libraries_router(db_path: Path) -> APIRouter:
         except LibraryConflictError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
             ) from exc
         return _to_library_out(record)
 

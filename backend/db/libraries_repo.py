@@ -4,8 +4,12 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from backend.db.schema import connect
+
+ViewMode = Literal["flat", "folders"]
+VALID_VIEW_MODES: frozenset[str] = frozenset({"flat", "folders"})
 
 
 class LibraryNotFoundError(Exception):
@@ -35,6 +39,7 @@ class LibraryRecord:
     missing_count: int
     created_at: str
     updated_at: str
+    view_mode: str = "flat"
 
 
 def _now_iso() -> str:
@@ -106,6 +111,7 @@ def _row_to_library(conn: sqlite3.Connection, row: sqlite3.Row) -> LibraryRecord
         missing_count=int(row["missing_count"]),
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        view_mode=str(row["view_mode"]),
     )
 
 
@@ -119,6 +125,7 @@ def _fetch_library_row(
             l.name,
             l.auto_seed_channel,
             l.auto_seed_category,
+            l.view_mode,
             l.created_at,
             l.updated_at,
             (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
@@ -140,6 +147,7 @@ def list_libraries(db_path: Path) -> list[LibraryRecord]:
                 l.name,
                 l.auto_seed_channel,
                 l.auto_seed_category,
+                l.view_mode,
                 l.created_at,
                 l.updated_at,
                 (SELECT COUNT(*) FROM videos v WHERE v.library_id = l.id AND v.is_missing = 0) AS video_count,
@@ -169,7 +177,10 @@ def create_library(
     folders: list[str] | None = None,
     auto_seed_channel: bool = False,
     auto_seed_category: bool = False,
+    view_mode: str = "flat",
 ) -> LibraryRecord:
+    if view_mode not in VALID_VIEW_MODES:
+        raise ValueError(f"Invalid view_mode: {view_mode!r}")
     cleaned_name = name.strip()
     deduped_folders = _dedupe_folders(folders or [])
     now = _now_iso()
@@ -179,14 +190,15 @@ def create_library(
             cursor = conn.execute(
                 """
                 INSERT INTO libraries (
-                    name, auto_seed_channel, auto_seed_category, created_at, updated_at
+                    name, auto_seed_channel, auto_seed_category, view_mode, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     cleaned_name,
                     int(auto_seed_channel),
                     int(auto_seed_category),
+                    view_mode,
                     now,
                     now,
                 ),
@@ -247,14 +259,17 @@ def update_library(
     folders: list[str] | None = None,
     auto_seed_channel: bool | None = None,
     auto_seed_category: bool | None = None,
+    view_mode: str | None = None,
 ) -> LibraryRecord:
+    if view_mode is not None and view_mode not in VALID_VIEW_MODES:
+        raise ValueError(f"Invalid view_mode: {view_mode!r}")
     now = _now_iso()
     conn = connect(db_path)
     try:
         with conn:
             current = conn.execute(
                 """
-                SELECT name, auto_seed_channel, auto_seed_category
+                SELECT name, auto_seed_channel, auto_seed_category, view_mode
                 FROM libraries
                 WHERE id = ?
                 """,
@@ -274,6 +289,9 @@ def update_library(
                 if auto_seed_category is not None
                 else int(current["auto_seed_category"])
             )
+            new_view_mode = (
+                view_mode if view_mode is not None else str(current["view_mode"])
+            )
 
             conn.execute(
                 """
@@ -281,10 +299,18 @@ def update_library(
                 SET name = ?,
                     auto_seed_channel = ?,
                     auto_seed_category = ?,
+                    view_mode = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
-                (new_name, new_seed_channel, new_seed_category, now, library_id),
+                (
+                    new_name,
+                    new_seed_channel,
+                    new_seed_category,
+                    new_view_mode,
+                    now,
+                    library_id,
+                ),
             )
             if folders is not None:
                 _sync_folders(conn, library_id, folders, now)
@@ -308,6 +334,7 @@ def delete_library(db_path: Path, library_id: int) -> bool:
             if exists is None:
                 return False
             conn.execute("DELETE FROM videos_fts WHERE library_id = ?", (library_id,))
+            conn.execute("DELETE FROM folder_metadata WHERE library_id = ?", (library_id,))
             conn.execute("DELETE FROM view_history WHERE library_id = ?", (library_id,))
             conn.execute("DELETE FROM video_tags WHERE library_id = ?", (library_id,))
             conn.execute("DELETE FROM video_people WHERE library_id = ?", (library_id,))

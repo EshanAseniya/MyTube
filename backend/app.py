@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.api.routes_folders import build_folders_router
 from backend.api.routes_libraries import build_libraries_router
 from backend.api.routes_player import build_player_router
 from backend.api.routes_previews import build_previews_router
@@ -200,6 +201,7 @@ def create_app(
         return RestartResponse(app_name=APP_NAME, status="restarting")
 
     app.include_router(build_libraries_router(resolved_db))
+    app.include_router(build_folders_router(resolved_db))
     encoder_status_provider = getattr(processor, "get_encoder_status", None)
     app.include_router(
         build_settings_router(

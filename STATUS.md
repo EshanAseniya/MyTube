@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs + GPU-accelerated H.264 `.mp4` hover previews + Clean Quit/Restart & Dedicated App Profile Window Bounds + Virtual Folder Browsing Backend (v5 schema)
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher/media polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -11,13 +11,19 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **76 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **83 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
 - Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Virtual Folder Browsing Backend Note
+- **Extensible SQLite schema v5 (`backend/db/schema.py`):** Added idempotent migration bumping `SCHEMA_VERSION = 5`: `libraries.view_mode` (`TEXT NOT NULL DEFAULT 'flat'`), `videos.sort_order` (nullable `INTEGER`), `folder_metadata` keyed by `(library_id, root_folder_id, relative_path COLLATE NOCASE)` with `display_name`, `sort_order`, `cover_video_id`, `node_type` (`DEFAULT 'folder'`), and `extra_json` plus composite cross-library FKs, `trg_videos_before_delete_folder_cover` trigger (clears `cover_video_id` on video delete), and `idx_folder_metadata_library_root`.
+- **Path-tree browse, natural sort & inherited media (`backend/db/folders_repo.py`, `backend/api/routes_folders.py`):** Added `GET /api/libraries/{library_id}/browse` (`{ library_id, root_folder_id, path, breadcrumbs, folders, videos }`) derived purely from SQLite paths (zero filesystem walks). Supports multi-root libraries, virtual breadcrumb names, natural/alphanumeric sorting (`Ep 2 < Ep 10`, `Season 2 < Season 10`) with explicit `sort_order` precedence, recursive `video_count` / `watched_count` / `missing_count`, inherited folder media (`cover_video_id`, `thumbnail_url`, `preview_url`, `preview_version`) honoring pinned `cover_video_id` or first hierarchically natural descendant with ready thumbnail/preview, and optional subtree-scoped `q` search (matching descendant videos or virtual folder names).
+- **DB-only virtual rename, ordering & view-mode endpoints (`backend/db/libraries_repo.py`, `backend/db/videos_repo.py`, `backend/api/routes_libraries.py`, `backend/api/routes_videos.py`, `backend/api/routes_folders.py`, `backend/app.py`):** Exposed `view_mode` (`flat` | `folders`) on library create/get/update, added `PATCH /api/libraries/{library_id}/folders` (upsert/clear metadata back to defaults) and `PUT /api/libraries/{library_id}/folders/order` (`ordered_paths`, `items`, or sibling `reset`), exposed `sort_order` on `VideoOut` / `PATCH /videos/{video_id}`, and added `PUT /api/libraries/{library_id}/videos/order` (`ordered_video_ids`, `items`, or `reset_video_ids`). Zero disk modifications; `ffmpeg_processor.py` and flat library endpoints untouched.
+- **Tests:** Added 7 tests in `backend/tests/test_folders_browse.py` covering v4→v5 migration idempotency, cross-library FK isolation + cover delete trigger, natural sort & path normalization, `view_mode` + explicit ordering + reset, multi-level browse / breadcrumbs / recursive counts / inherited & pinned media / subtree search, virtual rename surviving rescans without touching disk, and multi-root colliding folder names (**83 passed**).
 
 ## Clean Quit, Restart Handoff & Dedicated App Profile Bounds Note
 - **Reliable shutdown (`backend/config.py`, `backend/media/scanner.py`, `backend/app.py`, `backend/server.py`, `scripts/stop_mytube.ps1`):** Added `SERVER_PID_FILE` (`.cache/mytube-server.pid`, written on start and removed in `finally` if still owned), `pid` in `GET /api/health`, cooperative cancellation (`cancel_event` + `ScanManager.shutdown()`) wired into FastAPI `lifespan` alongside `preview_queue.shutdown()` and `playback_manager.shutdown()` (skipping missing-flagging when cancelled mid-scan), `timeout_graceful_shutdown=2` on `uvicorn.Config` so open HTTP keep-alive or `206` MP4 preview streams never stall shutdown, and `Cache-Control: no-store` middleware on `text/html` responses so rebuilds never serve stale `index.html`. Updated `scripts/stop_mytube.ps1` to verify both port release and server PID exit.
