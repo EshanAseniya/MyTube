@@ -9,12 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.api.routes_libraries import build_libraries_router
 from backend.config import (
     APP_NAME,
     CACHE_DIR,
     FRONTEND_DIST_DIR,
     get_binaries_status,
+    get_db_path,
 )
+from backend.db.schema import init_db
 
 
 class BinaryStatusModel(BaseModel):
@@ -36,7 +39,11 @@ def create_app(
     bin_dir: Path | None = None,
     cache_dir: Path | None = None,
     dist_dir: Path | None = None,
+    db_path: Path | None = None,
 ) -> FastAPI:
+    resolved_db = db_path if db_path is not None else get_db_path()
+    init_db(resolved_db)
+
     app = FastAPI(title=APP_NAME)
     app.add_middleware(
         CORSMiddleware,
@@ -60,6 +67,8 @@ def create_app(
                 for key, info in statuses.items()
             },
         )
+
+    app.include_router(build_libraries_router(resolved_db))
 
     resolved_cache = cache_dir if cache_dir is not None else CACHE_DIR
     if resolved_cache.is_dir():

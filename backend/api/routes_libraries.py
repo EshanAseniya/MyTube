@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Response, status
+from pydantic import BaseModel, Field, field_validator
+
+from backend.db.libraries_repo import (
+    LibraryConflictError,
+    LibraryNotFoundError,
+    LibraryRecord,
+    create_library,
+    delete_library,
+    get_library,
+    list_libraries,
+    update_library,
+)
+
+
+class LibraryFolderOut(BaseModel):
+    id: int
+    library_id: int
+    path: str
+    created_at: str
+
+
+class LibraryOut(BaseModel):
+    id: int
+    name: str
+    auto_seed_channel: bool
+    auto_seed_category: bool
+    folders: list[LibraryFolderOut]
+    video_count: int
+    created_at: str
+    updated_at: str
+
+
+class LibraryCreateIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    folders: list[str] = Field(default_factory=list)
+    auto_seed_channel: bool = False
+    auto_seed_category: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Library name cannot be blank")
+        return cleaned
+
+
+class LibraryUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    folders: list[str] | None = None
+    auto_seed_channel: bool | None = None
+    auto_seed_category: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Library name cannot be blank")
+        return cleaned
+
+
+def _to_library_out(record: LibraryRecord) -> LibraryOut:
+    return LibraryOut(
+        id=record.id,
+        name=record.name,
+        auto_seed_channel=record.auto_seed_channel,
+        auto_seed_category=record.auto_seed_category,
+        folders=[LibraryFolderOut(**asdict(folder)) for folder in record.folders],
+        video_count=record.video_count,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def build_libraries_router(db_path: Path) -> APIRouter:
+    router = APIRouter(prefix="/api/libraries", tags=["libraries"])
+
+    @router.get("", response_model=list[LibraryOut])
+    def api_list_libraries() -> list[LibraryOut]:
+        return [_to_library_out(item) for item in list_libraries(db_path)]
+
+    @router.post("", response_model=LibraryOut, status_code=status.HTTP_201_CREATED)
+    def api_create_library(payload: LibraryCreateIn) -> LibraryOut:
+        try:
+            record = create_library(
+                db_path,
+                name=payload.name,
+                folders=payload.folders,
+                auto_seed_channel=payload.auto_seed_channel,
+                auto_seed_category=payload.auto_seed_category,
+            )
+        except LibraryConflictError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        return _to_library_out(record)
+
+    @router.get("/{library_id}", response_model=LibraryOut)
+    def api_get_library(library_id: int) -> LibraryOut:
+        record = get_library(db_path, library_id)
+        if record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Library {library_id} not found",
+            )
+        return _to_library_out(record)
+
+    @router.patch("/{library_id}", response_model=LibraryOut)
+    def api_update_library(library_id: int, payload: LibraryUpdateIn) -> LibraryOut:
+        try:
+            record = update_library(
+                db_path,
+                library_id,
+                name=payload.name,
+                folders=payload.folders,
+                auto_seed_channel=payload.auto_seed_channel,
+                auto_seed_category=payload.auto_seed_category,
+            )
+        except LibraryNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except LibraryConflictError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        return _to_library_out(record)
+
+    @router.delete("/{library_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def api_delete_library(library_id: int) -> Response:
+        deleted = delete_library(db_path, library_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Library {library_id} not found",
+            )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return router

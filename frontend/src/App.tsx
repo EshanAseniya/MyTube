@@ -1,14 +1,54 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getHealth } from "./api/client";
+import {
+  createLibrary,
+  deleteLibrary,
+  listLibraries,
+  updateLibrary,
+} from "./api/libraries";
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
-import type { HealthResponse } from "./types/models";
+import { LibraryModal } from "./components/LibraryModal";
+import { LibraryPicker } from "./pages/LibraryPicker";
+import { LibraryView } from "./pages/LibraryView";
+import type {
+  HealthResponse,
+  Library,
+  LibraryCreatePayload,
+} from "./types/models";
 import "./App.css";
 
 const DEFAULT_APP_NAME = "MyTube";
 
+type ModalState =
+  | { kind: "closed" }
+  | { kind: "create" }
+  | { kind: "edit"; library: Library }
+  | { kind: "delete"; library: Library };
+
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [libraries, setLibraries] = useState<Library[]>([]);
+  const [loadingLibraries, setLoadingLibraries] = useState(true);
+  const [librariesError, setLibrariesError] = useState<string | null>(null);
+  const [selectedLibraryId, setSelectedLibraryId] = useState<number | null>(
+    null
+  );
+  const [modal, setModal] = useState<ModalState>({ kind: "closed" });
+  const [deleting, setDeleting] = useState(false);
+
+  const loadLibraries = useCallback(async () => {
+    setLibrariesError(null);
+    try {
+      const items = await listLibraries();
+      setLibraries(items);
+    } catch (err: unknown) {
+      setLibrariesError(
+        err instanceof Error ? err.message : "Failed to load libraries"
+      );
+    } finally {
+      setLoadingLibraries(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -18,59 +58,143 @@ export function App() {
         setHealth(data);
         document.title = data.app_name;
       })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Backend unreachable");
+      .catch(() => {
+        // Keep rendering; library error will show if backend is unreachable.
       });
+    void loadLibraries();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadLibraries]);
 
   const appName = health?.app_name ?? DEFAULT_APP_NAME;
+  const selectedLibrary =
+    selectedLibraryId === null
+      ? null
+      : (libraries.find((item) => item.id === selectedLibraryId) ?? null);
+
+  async function handleSaveLibrary(payload: LibraryCreatePayload) {
+    if (modal.kind === "create") {
+      await createLibrary(payload);
+    } else if (modal.kind === "edit") {
+      await updateLibrary(modal.library.id, payload);
+    }
+    await loadLibraries();
+  }
+
+  async function handleConfirmDelete() {
+    if (modal.kind !== "delete") return;
+    setDeleting(true);
+    setLibrariesError(null);
+    try {
+      await deleteLibrary(modal.library.id);
+      if (selectedLibraryId === modal.library.id) {
+        setSelectedLibraryId(null);
+      }
+      setModal({ kind: "closed" });
+      await loadLibraries();
+    } catch (err: unknown) {
+      setLibrariesError(
+        err instanceof Error ? err.message : "Failed to delete library"
+      );
+      setModal({ kind: "closed" });
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1 className="app-brand">
+        <button
+          type="button"
+          className="app-brand"
+          onClick={() => setSelectedLibraryId(null)}
+        >
           <span className="app-brand__dot" aria-hidden="true" />
-          {appName}
-        </h1>
+          <span>{appName}</span>
+        </button>
+        {selectedLibrary && (
+          <span className="app-header__context">{selectedLibrary.name}</span>
+        )}
       </header>
+
       <main className="app-main">
         {health && <BinaryStatusBanner binaries={health.binaries} />}
-        <section className="status-panel">
-          <h2 className="status-panel__title">Libraries</h2>
-          <p className="status-panel__subtitle">
-            Layer 0 skeleton ready. The Library Picker will appear here in Layer
-            1.
-          </p>
-          {error && <p className="status-panel__error">{error}</p>}
-          {health && (
-            <div className="binary-grid">
-              {Object.values(health.binaries).map((bin) => (
-                <div key={bin.name} className="binary-card">
-                  <div className="binary-card__header">
-                    <span className="binary-card__name">{bin.name}</span>
-                    <span
-                      className={`binary-card__badge ${
-                        bin.available
-                          ? "binary-card__badge--ok"
-                          : "binary-card__badge--missing"
-                      }`}
-                    >
-                      {bin.available ? "Ready" : "Missing"}
-                    </span>
-                  </div>
-                  <span className="binary-card__path">
-                    {bin.available ? bin.path : bin.expected_path}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+
+        {selectedLibrary ? (
+          <LibraryView
+            library={selectedLibrary}
+            onBack={() => setSelectedLibraryId(null)}
+            onEdit={(library) => setModal({ kind: "edit", library })}
+          />
+        ) : (
+          <LibraryPicker
+            libraries={libraries}
+            loading={loadingLibraries}
+            error={librariesError}
+            onSelect={(library) => setSelectedLibraryId(library.id)}
+            onCreate={() => setModal({ kind: "create" })}
+            onEdit={(library) => setModal({ kind: "edit", library })}
+            onDelete={(library) => setModal({ kind: "delete", library })}
+          />
+        )}
       </main>
+
+      {(modal.kind === "create" || modal.kind === "edit") && (
+        <LibraryModal
+          mode={modal.kind}
+          initialLibrary={modal.kind === "edit" ? modal.library : null}
+          onClose={() => setModal({ kind: "closed" })}
+          onSave={handleSaveLibrary}
+        />
+      )}
+
+      {modal.kind === "delete" && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deleting) {
+              setModal({ kind: "closed" });
+            }
+          }}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-library-title"
+          >
+            <h2 id="delete-library-title" className="confirm-dialog__title">
+              Delete "{modal.library.name}"?
+            </h2>
+            <p className="confirm-dialog__body">
+              This removes the library and its cached SQLite metadata (tags,
+              people, channels, categories, and view history). Your video files
+              on disk are never modified or deleted.
+            </p>
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setModal({ kind: "closed" })}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deleting}
+              >
+                {deleting ? "Deleting..." : "Delete Library"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

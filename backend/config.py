@@ -60,6 +60,11 @@ def get_bin_dir() -> Path:
     return Path(override) if override else BIN_DIR
 
 
+def get_db_path() -> Path:
+    override = os.environ.get("MYTUBE_DB_PATH")
+    return Path(override) if override else DB_PATH
+
+
 def resolve_binary(name: str, bin_dir: Path | None = None) -> BinaryInfo:
     if name not in BINARY_SPECS:
         raise ValueError(f"Unknown binary: {name}")
