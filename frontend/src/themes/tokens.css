@@ -24,6 +24,7 @@
   --card-min-width: 260px;
   --header-height: 56px;
   --drawer-width: 460px;
+  --progress-bar-height: 4px;
 }
 
 *,

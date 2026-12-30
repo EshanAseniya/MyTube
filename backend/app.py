@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.api.routes_libraries import build_libraries_router
+from backend.api.routes_player import build_player_router
 from backend.api.routes_previews import build_previews_router
 from backend.api.routes_scan import build_scan_router
 from backend.api.routes_taxonomy import build_taxonomy_router
@@ -28,6 +29,9 @@ from backend.media.ffmpeg_processor import FFmpegMediaProcessor
 from backend.media.interfaces import MediaProcessor
 from backend.media.preview_queue import PreviewQueueManager
 from backend.media.scanner import ScanManager
+from backend.player.interfaces import PlayerAdapter
+from backend.player.manager import PlaybackManager
+from backend.player.mpv_adapter import MpvPlayerAdapter
 
 
 class BinaryStatusModel(BaseModel):
@@ -51,6 +55,7 @@ def create_app(
     dist_dir: Path | None = None,
     db_path: Path | None = None,
     media_processor: MediaProcessor | None = None,
+    player_adapter: PlayerAdapter | None = None,
 ) -> FastAPI:
     resolved_db = db_path if db_path is not None else get_db_path()
     init_db(resolved_db)
@@ -74,6 +79,15 @@ def create_app(
         processor=processor,
         max_workers=1,
     )
+    resolved_player = (
+        player_adapter
+        if player_adapter is not None
+        else MpvPlayerAdapter(bin_dir=bin_dir)
+    )
+    playback_manager = PlaybackManager(
+        db_path=resolved_db,
+        adapter=resolved_player,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -81,10 +95,12 @@ def create_app(
             yield
         finally:
             preview_queue.shutdown()
+            playback_manager.shutdown()
 
     app = FastAPI(title=APP_NAME, lifespan=lifespan)
     app.state.scan_manager = scan_manager
     app.state.preview_queue = preview_queue
+    app.state.playback_manager = playback_manager
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -113,6 +129,7 @@ def create_app(
     app.include_router(build_previews_router(resolved_db, preview_queue))
     app.include_router(build_taxonomy_router(resolved_db))
     app.include_router(build_videos_router(resolved_db, resolved_cache, processor))
+    app.include_router(build_player_router(resolved_db, playback_manager))
 
     app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
 

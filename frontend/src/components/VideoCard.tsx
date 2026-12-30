@@ -12,6 +12,8 @@ interface VideoCardProps {
   activeCategoryId: number | null;
   selectionMode?: boolean;
   isSelected?: boolean;
+  playingVideoId?: number | null;
+  onPlay?: (video: VideoItem, fromStart: boolean) => void;
   onToggleSelect?: (videoId: number, shiftKey: boolean) => void;
   onOpenDetail: (video: VideoItem) => void;
   onFilterTag: (tagId: number) => void;
@@ -56,6 +58,8 @@ export function VideoCard({
   activeCategoryId,
   selectionMode = false,
   isSelected = false,
+  playingVideoId = null,
+  onPlay,
   onToggleSelect,
   onOpenDetail,
   onFilterTag,
@@ -135,6 +139,17 @@ export function VideoCard({
   }
 
   const durationLabel = formatDuration(video.duration);
+  const resumeLabel = formatDuration(video.resume_position);
+  const hasSavedProgress =
+    video.resume_position > 0 && video.watch_status !== "watched";
+  const progressPercent =
+    video.watch_status === "watched"
+      ? 100
+      : video.duration && video.duration > 0 && video.resume_position > 0
+        ? Math.min(100, Math.max(2, (video.resume_position / video.duration) * 100))
+        : 0;
+  const isLaunching = playingVideoId === video.id;
+  const showPlayControls = Boolean(onPlay) && !selectionMode && !video.is_missing;
   const resolutionLabel =
     video.width && video.height ? `${video.width}x${video.height}` : null;
   const hasPills =
@@ -269,6 +284,60 @@ export function VideoCard({
         )}
         {durationLabel && (
           <span className="video-card__badge">{durationLabel}</span>
+        )}
+        {showPlayControls && (
+          <div className="video-card__play-overlay">
+            <button
+              type="button"
+              className="video-card__play-btn"
+              disabled={isLaunching}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPlay?.(video, false);
+              }}
+              aria-label={
+                hasSavedProgress && resumeLabel
+                  ? `Resume ${video.title} at ${resumeLabel}`
+                  : `Play ${video.title}`
+              }
+            >
+              {isLaunching
+                ? "Opening..."
+                : hasSavedProgress && resumeLabel
+                  ? `▶ Resume ${resumeLabel}`
+                  : "▶ Play"}
+            </button>
+            {hasSavedProgress && (
+              <button
+                type="button"
+                className="video-card__play-btn video-card__play-btn--secondary"
+                disabled={isLaunching}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onPlay?.(video, true);
+                }}
+                aria-label={`Play ${video.title} from start`}
+                title="Play from start"
+              >
+                ↺ From start
+              </button>
+            )}
+          </div>
+        )}
+        {progressPercent > 0 && (
+          <div
+            className="video-card__progress"
+            aria-label={
+              video.watch_status === "watched"
+                ? "Watched"
+                : `${Math.round(progressPercent)}% watched`
+            }
+          >
+            <div
+              className="video-card__progress-fill"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
         )}
       </div>
 

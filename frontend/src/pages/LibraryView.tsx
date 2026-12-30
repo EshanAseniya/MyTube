@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listActiveSessions, playVideo } from "../api/player";
 import {
   cancelPreviewQueue,
   getPreviewQueueStatus,
@@ -7,9 +8,15 @@ import {
   startPreviewQueue,
 } from "../api/previews";
 import { getLibraryTaxonomy } from "../api/taxonomy";
-import { getScanStatus, listVideos, startLibraryScan } from "../api/videos";
+import {
+  getScanStatus,
+  getVideo,
+  listVideos,
+  startLibraryScan,
+} from "../api/videos";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
+import { HistoryDrawer } from "../components/HistoryDrawer";
 import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
@@ -17,6 +24,7 @@ import { VideoDetailDrawer } from "../components/VideoDetailDrawer";
 import type {
   Library,
   LibraryTaxonomy,
+  PlaybackSession,
   PreviewQueueStatus,
   ScanStatus,
   VideoFilterState,
@@ -33,7 +41,9 @@ interface LibraryViewProps {
 
 const SCAN_POLL_MS = 450;
 const PREVIEW_POLL_MS = 1000;
+const PLAYBACK_POLL_MS = 2500;
 const SEARCH_DEBOUNCE_MS = 200;
+const TOAST_AUTO_CLEAR_MS = 3500;
 
 const EMPTY_TAXONOMY: LibraryTaxonomy = {
   tags: [],
@@ -65,6 +75,15 @@ export function LibraryView({
   const [filters, setFilters] = useState<VideoFilterState>(DEFAULT_FILTERS);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedVideoId, setSelectedVideoId] = useState<number | null>(null);
+  const [selectedVideoFallback, setSelectedVideoFallback] =
+    useState<VideoItem | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
+  const [activeSessions, setActiveSessions] = useState<PlaybackSession[]>([]);
+  const [playingVideoId, setPlayingVideoId] = useState<number | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectionAnchorId, setSelectionAnchorId] = useState<number | null>(
@@ -89,6 +108,13 @@ export function LibraryView({
     setFilters(DEFAULT_FILTERS);
     setDebouncedQuery("");
     setSelectedVideoId(null);
+    setSelectedVideoFallback(null);
+    setHistoryOpen(false);
+    setHistoryRefreshToken(0);
+    setActiveSessions([]);
+    setPlayingVideoId(null);
+    setPlaybackError(null);
+    setPlaybackNotice(null);
     setSelectionMode(false);
     setSelectedIds([]);
     setSelectionAnchorId(null);
@@ -181,10 +207,60 @@ export function LibraryView({
       .catch(() => {
         // Ignore initial preview status lookup error.
       });
+    listActiveSessions(library.id)
+      .then((sessions) => {
+        if (!cancelled) {
+          setActiveSessions(sessions);
+        }
+      })
+      .catch(() => {
+        // Ignore initial session lookup error.
+      });
     return () => {
       cancelled = true;
     };
   }, [library.id, fetchTaxonomy]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeSessions.length === 0) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      listActiveSessions(library.id)
+        .then((next) => {
+          setActiveSessions(next);
+          void fetchVideos();
+          setHistoryRefreshToken((n) => n + 1);
+        })
+        .catch(() => {
+          // Keep polling quietly on transient network hiccups.
+        });
+    }, PLAYBACK_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [library.id, activeSessions.length, fetchVideos]);
+
+  useEffect(() => {
+    function handleWindowFocus() {
+      void fetchVideos();
+      listActiveSessions(library.id)
+        .then((next) => setActiveSessions(next))
+        .catch(() => {});
+      if (historyOpen) {
+        setHistoryRefreshToken((n) => n + 1);
+      }
+    }
+    window.addEventListener("focus", handleWindowFocus);
+    return () => window.removeEventListener("focus", handleWindowFocus);
+  }, [library.id, fetchVideos, historyOpen]);
 
   useEffect(() => {
     if (previewStatus?.state !== "running") {
@@ -428,9 +504,77 @@ export function LibraryView({
     }
   }
 
+  function showNotice(message: string) {
+    setPlaybackNotice(message);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setPlaybackNotice(null);
+    }, TOAST_AUTO_CLEAR_MS);
+  }
+
+  async function handlePlayVideoById(videoId: number, fromStart: boolean) {
+    setPlaybackError(null);
+    setPlayingVideoId(videoId);
+    try {
+      const response = await playVideo(library.id, videoId, {
+        from_start: fromStart,
+      });
+      setVideos((prev) =>
+        prev.map((item) => (item.id === response.video.id ? response.video : item))
+      );
+      setSelectedVideoFallback((prev) =>
+        prev && prev.id === response.video.id ? response.video : prev
+      );
+      setHistoryRefreshToken((n) => n + 1);
+      showNotice(
+        fromStart
+          ? `Playing "${response.video.title}" from start`
+          : `Opened "${response.video.title}" in mpv`
+      );
+      listActiveSessions(library.id)
+        .then((next) => setActiveSessions(next))
+        .catch(() => {});
+    } catch (err: unknown) {
+      setPlaybackError(
+        err instanceof Error ? err.message : "Failed to start playback"
+      );
+    } finally {
+      setPlayingVideoId(null);
+    }
+  }
+
+  async function handlePlayVideo(video: VideoItem, fromStart: boolean) {
+    await handlePlayVideoById(video.id, fromStart);
+  }
+
+  async function handleOpenVideoDetailById(videoId: number) {
+    setHistoryOpen(false);
+    const inGrid = videos.find((item) => item.id === videoId);
+    if (inGrid) {
+      setSelectedVideoFallback(null);
+      setSelectedVideoId(videoId);
+      return;
+    }
+    try {
+      const fetched = await getVideo(library.id, videoId);
+      setSelectedVideoFallback(fetched);
+      setSelectedVideoId(videoId);
+    } catch (err: unknown) {
+      setPlaybackError(
+        err instanceof Error ? err.message : "Failed to open video details"
+      );
+    }
+  }
+
   function handleVideoUpdated(updated: VideoItem) {
     setVideos((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+    setSelectedVideoFallback((prev) =>
+      prev && prev.id === updated.id ? updated : prev
     );
     if (hasActiveFilters) {
       void fetchVideos();
@@ -440,7 +584,10 @@ export function LibraryView({
   const selectedVideo =
     selectedVideoId === null
       ? null
-      : (videos.find((item) => item.id === selectedVideoId) ?? null);
+      : (videos.find((item) => item.id === selectedVideoId) ??
+        (selectedVideoFallback?.id === selectedVideoId
+          ? selectedVideoFallback
+          : null));
 
   return (
     <section className="library-view">
@@ -459,6 +606,16 @@ export function LibraryView({
           </span>
         </div>
         <div className="library-view__header-actions">
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => {
+              setSelectedVideoId(null);
+              setHistoryOpen(true);
+            }}
+          >
+            History
+          </button>
           <button
             type="button"
             className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
@@ -562,6 +719,34 @@ export function LibraryView({
         />
       )}
 
+      {playbackNotice && (
+        <div className="library-view__notice" role="status">
+          <span>{playbackNotice}</span>
+          <button
+            type="button"
+            className="library-view__banner-close"
+            onClick={() => setPlaybackNotice(null)}
+            aria-label="Dismiss playback notice"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {playbackError && (
+        <div className="library-view__error library-view__banner" role="alert">
+          <span>{playbackError}</span>
+          <button
+            type="button"
+            className="library-view__banner-close"
+            onClick={() => setPlaybackError(null)}
+            aria-label="Dismiss playback error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {loadError && (
         <div className="library-view__error" role="alert">
           {loadError}
@@ -599,8 +784,13 @@ export function LibraryView({
               activeCategoryId={filters.categoryId}
               selectionMode={selectionMode}
               isSelected={selectedIdSet.has(video.id)}
+              playingVideoId={playingVideoId}
+              onPlay={(item, fromStart) => void handlePlayVideo(item, fromStart)}
               onToggleSelect={handleToggleSelect}
-              onOpenDetail={(item) => setSelectedVideoId(item.id)}
+              onOpenDetail={(item) => {
+                setSelectedVideoFallback(null);
+                setSelectedVideoId(item.id);
+              }}
               onFilterTag={handlePillFilterTag}
               onFilterPerson={handlePillFilterPerson}
               onFilterChannel={(id) => handleFilterChange({ channelId: id })}
@@ -615,13 +805,31 @@ export function LibraryView({
           libraryId={library.id}
           video={selectedVideo}
           taxonomy={taxonomy}
-          onClose={() => setSelectedVideoId(null)}
+          playing={playingVideoId === selectedVideo.id}
+          onPlay={handlePlayVideo}
+          onClose={() => {
+            setSelectedVideoId(null);
+            setSelectedVideoFallback(null);
+          }}
           onVideoUpdated={handleVideoUpdated}
           onTaxonomyChanged={() => void fetchTaxonomy()}
           onFilterTag={handlePillFilterTag}
           onFilterPerson={handlePillFilterPerson}
           onFilterChannel={(id) => handleFilterChange({ channelId: id })}
           onFilterCategory={(id) => handleFilterChange({ categoryId: id })}
+        />
+      )}
+
+      {historyOpen && (
+        <HistoryDrawer
+          libraryId={library.id}
+          libraryName={library.name}
+          refreshToken={historyRefreshToken}
+          onClose={() => setHistoryOpen(false)}
+          onPlayVideoId={(videoId, fromStart) =>
+            void handlePlayVideoById(videoId, fromStart)
+          }
+          onOpenVideoDetail={(videoId) => void handleOpenVideoDetailById(videoId)}
         />
       )}
     </section>

@@ -15,6 +15,8 @@ interface VideoDetailDrawerProps {
   libraryId: number;
   video: VideoItem;
   taxonomy: LibraryTaxonomy;
+  playing?: boolean;
+  onPlay: (video: VideoItem, fromStart: boolean) => Promise<void> | void;
   onClose: () => void;
   onVideoUpdated: (updated: VideoItem) => void;
   onTaxonomyChanged: () => void;
@@ -51,6 +53,8 @@ export function VideoDetailDrawer({
   libraryId,
   video,
   taxonomy,
+  playing = false,
+  onPlay,
   onClose,
   onVideoUpdated,
   onTaxonomyChanged,
@@ -150,6 +154,24 @@ export function VideoDetailDrawer({
   const availablePeople = taxonomy.people.filter(
     (p) => !assignedPersonIds.has(p.id)
   );
+  const hasSavedProgress =
+    video.resume_position > 0 && video.watch_status !== "watched";
+  const resumeLabel =
+    video.resume_position > 0 ? formatDuration(video.resume_position) : null;
+  const progressPercent =
+    video.watch_status === "watched"
+      ? 100
+      : video.duration && video.duration > 0 && video.resume_position > 0
+        ? Math.min(100, Math.max(2, (video.resume_position / video.duration) * 100))
+        : 0;
+  const playMetaLabel =
+    video.watch_status === "watched"
+      ? `Watched · ${video.watch_count} play${video.watch_count === 1 ? "" : "s"}`
+      : hasSavedProgress && resumeLabel
+        ? `Resume at ${resumeLabel} · ${video.watch_count} play${video.watch_count === 1 ? "" : "s"}`
+        : video.watch_count > 0
+          ? `${video.watch_count} play${video.watch_count === 1 ? "" : "s"}`
+          : "Not watched yet";
 
   function handleSaveTitle() {
     const cleaned = titleDraft.trim();
@@ -206,6 +228,44 @@ export function VideoDetailDrawer({
             ) : (
               <div className="detail-drawer__thumb-empty">No thumbnail</div>
             )}
+            {progressPercent > 0 && (
+              <div className="detail-drawer__progress">
+                <div
+                  className="detail-drawer__progress-fill"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="detail-drawer__playback">
+            <div className="detail-drawer__playback-actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={video.is_missing || playing}
+                onClick={() => void onPlay(video, false)}
+              >
+                {playing
+                  ? "Launching mpv..."
+                  : hasSavedProgress && resumeLabel
+                    ? `▶ Resume (${resumeLabel})`
+                    : "▶ Play"}
+              </button>
+              {video.resume_position > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  disabled={video.is_missing || playing}
+                  onClick={() => void onPlay(video, true)}
+                >
+                  ↺ Play from start
+                </button>
+              )}
+            </div>
+            <span className="detail-drawer__playback-meta">
+              {video.is_missing ? "File missing on disk" : playMetaLabel}
+            </span>
           </div>
 
           <div className="detail-drawer__field">

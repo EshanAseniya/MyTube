@@ -8,6 +8,12 @@ async function extractErrorMessage(response: Response): Promise<string> {
     if (typeof body.detail === "string" && body.detail.trim()) {
       return body.detail;
     }
+    if (body.detail && typeof body.detail === "object") {
+      const msg = (body.detail as { message?: unknown }).message;
+      if (typeof msg === "string" && msg.trim()) {
+        return msg;
+      }
+    }
   } catch {
     // Fall back to HTTP status text when response body is not JSON.
   }

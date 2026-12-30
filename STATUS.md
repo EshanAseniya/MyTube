@@ -1,20 +1,26 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 5 — Background Preview Queue & Hover WebM Previews
-- **Next Layer:** Layer 6 — Multi-Window `mpv` Player, IPC Progress & View History
+- **Completed Layer:** Layer 6 — Multi-Window `mpv` Player, IPC Progress & View History
+- **Next Layer:** Layer 7 — Desktop Launcher, Shortcut Script & Polish
 
 ## Portable Binary Status
 - `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
 - `./bin/ffprobe.exe`: present (110.4 MB) — detected by `/api/health`, live probe smoke test **passed** (Layer 2)
-- `./bin/mpv/mpv.exe`: present (126.6 MB, helper files intact in `./bin/mpv/`) — detected by `/api/health`
-- **Pending live smoke tests:** 2-window `mpv` playback & IPC resume (Layer 6).
+- `./bin/mpv/mpv.exe`: present (126.6 MB, helper files intact in `./bin/mpv/`) — detected by `/api/health`, live 2-window concurrent named-pipe IPC, `--start=` resume & natural EOF watched-promotion smoke tests **passed** (Layer 6)
+- **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **36 passed**, 0 skipped, 1 non-blocking warning (includes Layer 0–4 tests plus Layer 5 timestamp planning, `ffmpeg` error codes, queue lifecycle, restart resumability, pause/resume/cancel/prioritize, `binary_missing` safety, schema v2→v3 migration, strict library isolation, and live stitched 8s + short 1s WebM smoke test)
+- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **45 passed**, 0 skipped, 1 non-blocking warning (includes Layer 0–5 tests plus Layer 6 `mpv` command builder, IPC JSON parser, watched-threshold & start-position helpers, concurrent multi-window pipe isolation, strict two-library view-history isolation, 503/409/404 structured errors, graceful shutdown flush, and live 2-window headless `mpv.exe` Windows named-pipe IPC + natural EOF smoke tests)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`)
 - Hardcoded theme token check outside `frontend/src/themes/` → 0 hardcoded hex, `rgb`/`rgba`, `hsl`/`hsla`, raw `border-radius`, or raw `box-shadow` values
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
+
+## Layer 6 Notes
+- `backend/db/history_repo.py` keeps all playback progress and view-history SQL strictly inside `backend/db/` and scoped by `library_id`: `compute_watch_progress_state` (auto-promoting to `watched` at 90%+, EOF, or within 10s of end on videos > 15s), `compute_start_position` (returns `0.0` when `from_start=True`, already `watched`, or past threshold), `start_playback_history`, `update_playback_progress`, `list_view_history` (with optional search), `delete_view_history_entry`, and `clear_library_view_history`.
+- `backend/player/interfaces.py`, `backend/player/mpv_adapter.py`, and `backend/player/manager.py` launch detached multi-window `mpv.exe` instances via `config.py`'s binary resolver with unique per-session Windows named pipes (`\\.\pipe\mytube-mpv-<uuid>`), `--resume-playback=no`, `--save-position-on-quit=no`, and `--start=<sec>` when resuming (source files strictly read-only). `Win32NamedPipeClient` uses 64-bit-safe `ctypes.WinDLL("kernel32", use_last_error=True)` with explicit `.argtypes`/`.restype`, retry-on-connect, non-blocking `PeekNamedPipe` + `ReadFile` reads, throttled DB progress writes + final `on_exit` flush, and clean `shutdown()` without hanging FastAPI/uvicorn.
+- `backend/api/routes_player.py` exposes `POST /api/libraries/{id}/videos/{vid}/play` (returning 503 `binary_missing`, 409 `file_missing`, 404 `video_not_found`), `GET /api/libraries/{id}/player/sessions`, `GET /api/libraries/{id}/history`, `DELETE /api/libraries/{id}/history/{hid}`, and `DELETE /api/libraries/{id}/history`; wired into `backend/app.py` with `playback_manager.shutdown()` in `lifespan`.
+- Frontend adds `--progress-bar-height`, `--color-progress-track`, and `--color-progress-fill` tokens in `frontend/src/themes/`, structured `detail.message` extraction in `api/client.ts`, `api/player.ts`, hover/focus Play / Resume / From start controls and bottom-edge progress bar on `VideoCard.tsx`, playback action row & progress bar on `VideoDetailDrawer.tsx`, library-scoped `HistoryDrawer.tsx` (search, delete entry, confirm-clear, quick Play & Details), and live session polling + window-focus refresh + inline/toast feedback in `LibraryView.tsx`.
 
 ## Layer 5 Notes
 - `backend/media/interfaces.py` and `backend/media/ffmpeg_processor.py` add `PreviewResult` and `generate_preview` encoding compact muted VP9 WebM hover previews (`320px` wide, `12fps`, `-an`, `-deadline realtime -cpu-used 8 -row-mt 1 -crf 40 -b:v 0 -threads 2`) stitched from 5 evenly-spaced `1.0s` segments via fast `-ss` input seeking (falling back to a single continuous pass up to `5.0s` for clips `<= 6.0s` or if stitching fails), running at `BELOW_NORMAL_PRIORITY_CLASS` with `CREATE_NO_WINDOW` on Windows, supporting cooperative cancellation, writing atomically via `.tmp.webm` + `os.replace`, and keeping user video folders strictly read-only.

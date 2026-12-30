@@ -220,3 +220,48 @@ export interface VideoItem {
   added_at: string;
   updated_at: string;
 }
+
+export interface PlaybackSession {
+  session_id: string;
+  library_id: number;
+  video_id: number;
+  history_id: number;
+  pipe_name: string;
+  pid: number | null;
+  start_position: number;
+  current_position: number;
+  duration: number | null;
+  watch_status: WatchStatus;
+  active: boolean;
+  started_at: string;
+}
+
+export interface PlayVideoPayload {
+  from_start?: boolean;
+}
+
+export interface PlayVideoResponse {
+  session: PlaybackSession;
+  video: VideoItem;
+}
+
+export interface ViewHistoryEntry {
+  id: number;
+  library_id: number;
+  video_id: number;
+  video_title: string;
+  video_filename: string;
+  thumb_url: string | null;
+  video_duration: number | null;
+  video_watch_status: WatchStatus;
+  video_resume_position: number;
+  video_is_missing: boolean;
+  started_at: string;
+  ended_at: string | null;
+  position_seconds: number;
+  duration_seconds: number | null;
+}
+
+export interface ClearHistoryResponse {
+  deleted_count: number;
+}
