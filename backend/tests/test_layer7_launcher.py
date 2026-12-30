@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from uvicorn.config import LOGGING_CONFIG
+from uvicorn.logging import AccessFormatter, DefaultFormatter
 
 from backend.app import create_app
 from backend.config import APP_NAME, ROOT_DIR
+from backend.server import build_log_config
 from scripts import launcher
 
 
@@ -381,3 +386,54 @@ def test_powershell_scripts_parse_and_shortcut_whatif_safe() -> None:
     )
     assert whatif_proc.returncode == 0, whatif_proc.stderr or whatif_proc.stdout
     assert not fake_shortcut.exists()
+
+
+def test_server_log_config_includes_timestamps() -> None:
+    original_default_fmt = LOGGING_CONFIG["formatters"]["default"]["fmt"]
+    original_access_fmt = LOGGING_CONFIG["formatters"]["access"]["fmt"]
+
+    cfg = build_log_config()
+    assert LOGGING_CONFIG["formatters"]["default"]["fmt"] == original_default_fmt
+    assert LOGGING_CONFIG["formatters"]["access"]["fmt"] == original_access_fmt
+
+    default_cfg = cfg["formatters"]["default"]
+    default_fmt = DefaultFormatter(
+        fmt=default_cfg["fmt"],
+        datefmt=default_cfg["datefmt"],
+        use_colors=default_cfg["use_colors"],
+    )
+    default_record = logging.LogRecord(
+        name="uvicorn.error",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="Started server process [1234]",
+        args=(),
+        exc_info=None,
+    )
+    default_line = default_fmt.format(default_record)
+    assert re.match(
+        r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} INFO:\s+Started server process \[1234\]$",
+        default_line,
+    ), default_line
+
+    access_cfg = cfg["formatters"]["access"]
+    access_fmt = AccessFormatter(
+        fmt=access_cfg["fmt"],
+        datefmt=access_cfg["datefmt"],
+        use_colors=access_cfg["use_colors"],
+    )
+    access_record = logging.LogRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s %s HTTP/%s" %d',
+        args=("127.0.0.1:50000", "GET", "/api/health", "1.1", 200),
+        exc_info=None,
+    )
+    access_line = access_fmt.format(access_record)
+    assert re.match(
+        r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} INFO:\s+127\.0\.0\.1:50000 - "GET /api/health HTTP/1\.1" 200 OK$',
+        access_line,
+    ), access_line

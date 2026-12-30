@@ -1,7 +1,7 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence polish pass
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence + timestamped server logs
 - **Next Layer:** None (all planned layers 0–8 and UI/launcher polish passes implemented and verified)
 
 ## Portable Binary Status
@@ -18,6 +18,10 @@
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Server Log Timestamps Note
+- Updated `backend/server.py` with `build_log_config()` (deep copy of `uvicorn.config.LOGGING_CONFIG`) to prepend `YYYY-MM-DD HH:MM:SS` (`LOG_DATEFMT`) to both `default` and `access` log lines written to `mytube-server.log`, with `use_colors: False`.
+- Added `test_server_log_config_includes_timestamps` in `backend/tests/test_layer7_launcher.py` (`15 passed`).
 
 ## Button/Pill Spacing & App Window Size Persistence Notes
 - **Proportional button/pill/badge spacing (`frontend/src/themes/tokens.css` & component CSS):** Added semantic `em`-scaled control, button, pill, badge, and line-height tokens (`--leading-tight`/`--leading-snug`/`--leading-normal`, `--btn-padding-*`/`--btn-min-height`, `--btn-sm-*`, `--pill-*`, `--badge-*`, `--control-*`). Replaced fixed `px` / unscaled `rem` paddings and missing `line-height` rules across `App.css`, `Sidebar.css`, `VideoCard.css`, `FilterBar.css`, `VideoDetailDrawer.css`, `BulkActionBar.css`, `HistoryDrawer.css`, `BinaryStatusBanner.css`, `GridSizeSlider.css`, `LibraryModal.css`, `PreviewQueueBar.css`, `ScanStatusBar.css`, `ThumbnailPicker.css`, `LibraryPicker.css`, `LibraryView.css`, and `SettingsPage.css` so buttons, taxonomy pills, chips, badges, and inputs scale comfortably across `85%`–`130%`. Updated `html`/`body`/`#root` + `.app-shell` so shrinking below `--app-min-width` (`760px`) / `--app-min-height` (`480px`) scrolls cleanly instead of clipping or crushing controls.
