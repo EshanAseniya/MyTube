@@ -36,11 +36,16 @@
 }
 
 .settings-page__error-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2em 0.4em;
   background: transparent;
   border: 0;
   color: inherit;
   cursor: pointer;
   font-size: var(--text-base);
+  line-height: 1;
 }
 
 .settings-page__layout {
@@ -59,13 +64,15 @@
 
 .settings-nav__item {
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--btn-min-height);
+  padding: var(--btn-padding-y) var(--btn-padding-x);
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   cursor: pointer;
 }
@@ -148,7 +155,7 @@
 .settings-card__desc code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  padding: 1px var(--space-1);
+  padding: 0.15em 0.4em;
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -163,11 +170,16 @@
 }
 
 .settings-segmented__btn {
-  padding: var(--space-2) var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--btn-min-height);
+  padding: var(--btn-padding-y) var(--btn-padding-x);
   background-color: var(--color-surface-elevated);
   border: 0;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   cursor: pointer;
 }
@@ -321,12 +333,14 @@
 
 .settings-input {
   width: 110px;
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--btn-min-height);
+  padding: var(--control-padding-y) var(--control-padding-x);
   background-color: var(--color-bg);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+  line-height: var(--leading-snug);
   color: var(--color-text);
 }
 
@@ -376,10 +390,15 @@
 }
 
 .settings-status-pill {
-  padding: 2px var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: var(--leading-tight);
   flex-shrink: 0;
 }
 

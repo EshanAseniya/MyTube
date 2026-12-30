@@ -23,11 +23,13 @@
 
 .filter-bar__search {
   width: 100%;
-  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3);
+  min-height: var(--btn-min-height);
+  padding: var(--control-padding-y) 2.2em var(--control-padding-y) var(--control-padding-x);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
+  line-height: var(--leading-snug);
   color: var(--color-text);
 }
 
@@ -41,12 +43,16 @@
   top: 50%;
   right: var(--space-2);
   transform: translateY(-50%);
-  padding: 0 var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2em 0.35em;
   background: transparent;
   border: 0;
   color: var(--color-text-muted);
   cursor: pointer;
   font-size: var(--text-base);
+  line-height: 1;
 }
 
 .filter-bar__search-clear:hover {
@@ -54,11 +60,13 @@
 }
 
 .filter-bar__select {
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--btn-sm-min-height);
+  padding: var(--control-padding-y) var(--control-padding-x);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
+  line-height: var(--leading-snug);
   color: var(--color-text);
   cursor: pointer;
 }
@@ -90,9 +98,14 @@
 }
 
 .filter-bar__mode-btn {
-  padding: 2px var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   font-size: var(--text-xs);
   font-weight: 700;
+  line-height: var(--leading-tight);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
@@ -110,15 +123,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0.35em;
 }
 
 .filter-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
+  gap: 0.4em;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-tight);
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background-color: var(--color-surface-elevated);

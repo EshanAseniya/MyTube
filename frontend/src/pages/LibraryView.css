@@ -82,9 +82,13 @@
 }
 
 .library-view__chip {
-  padding: var(--space-1) var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
@@ -121,9 +125,12 @@
 }
 
 .library-view__banner-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: 0;
-  padding: 0 var(--space-1);
+  padding: 0.2em 0.4em;
   color: inherit;
   cursor: pointer;
   font-size: var(--text-base);

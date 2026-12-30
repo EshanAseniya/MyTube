@@ -1,5 +1,9 @@
 import { apiRequest } from "./client";
-import type { AppSettings, SettingsResponse } from "../types/models";
+import type {
+  AppSettings,
+  SettingsResponse,
+  WindowBoundsResponse,
+} from "../types/models";
 
 export function getSettings(): Promise<SettingsResponse> {
   return apiRequest<SettingsResponse>("/api/settings");
@@ -12,6 +16,25 @@ export function patchSettings(
     method: "PATCH",
     body: JSON.stringify({ settings: partial }),
   });
+}
+
+export function saveAppWindowSize(
+  width: number,
+  height: number
+): Promise<WindowBoundsResponse> {
+  return apiRequest<WindowBoundsResponse>("/api/settings/window", {
+    method: "POST",
+    body: JSON.stringify({ width, height }),
+  });
+}
+
+export function sendAppWindowSizeBeacon(width: number, height: number): boolean {
+  if (typeof navigator === "undefined" || typeof navigator.sendBeacon !== "function") {
+    return false;
+  }
+  const payload = JSON.stringify({ width, height });
+  const blob = new Blob([payload], { type: "application/json" });
+  return navigator.sendBeacon("/api/settings/window", blob);
 }
 
 export function resetSettings(

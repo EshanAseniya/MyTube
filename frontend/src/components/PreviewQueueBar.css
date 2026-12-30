@@ -36,7 +36,11 @@
 }
 
 .preview-bar__badge {
-  padding: 2px var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
+  line-height: var(--leading-tight);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);

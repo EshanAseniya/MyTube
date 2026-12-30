@@ -155,7 +155,9 @@ def create_app(
         return ShutdownResponse(app_name=APP_NAME, status="shutting_down")
 
     app.include_router(build_libraries_router(resolved_db))
-    app.include_router(build_settings_router(resolved_db))
+    app.include_router(
+        build_settings_router(resolved_db, loopback_hosts=_LOOPBACK_HOSTS)
+    )
     app.include_router(
         build_system_router(
             folder_picker=folder_picker,

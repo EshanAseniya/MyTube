@@ -212,6 +212,9 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_get.json()["settings"] == expected_defaults
         assert r_get.json()["defaults"] == expected_defaults
         assert r_get.json()["settings"]["appearance.font_scale"] == 100
+        assert r_get.json()["settings"]["app.remember_window_size"] is True
+        assert r_get.json()["settings"]["app.window_width"] == 1280
+        assert r_get.json()["settings"]["app.window_height"] == 800
 
         r_patch = client.patch(
             "/api/settings",
@@ -220,6 +223,8 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
                     "appearance.theme": "light",
                     "appearance.font_scale": 115,
                     "appearance.grid_columns": 6,
+                    "app.window_width": 1440,
+                    "app.window_height": 900,
                     "playback.default_click_action": "resume",
                     "player.window_width": 1280,
                     "player.window_height": 720,
@@ -231,6 +236,8 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert updated["appearance.theme"] == "light"
         assert updated["appearance.font_scale"] == 115
         assert updated["appearance.grid_columns"] == 6
+        assert updated["app.window_width"] == 1440
+        assert updated["app.window_height"] == 900
         assert updated["playback.default_click_action"] == "resume"
         assert updated["player.window_width"] == 1280
         assert updated["player.window_height"] == 720
@@ -242,6 +249,13 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
             {"appearance.font_scale": 80},
             {"appearance.font_scale": 135},
             {"appearance.font_scale": "110"},
+            {"app.remember_window_size": "yes"},
+            {"app.window_width": True},
+            {"app.window_width": 500},
+            {"app.window_width": 9000},
+            {"app.window_height": 300},
+            {"app.window_height": 9000},
+            {"app.window_width": "1280"},
             {"appearance.grid_columns": True},
             {"appearance.grid_columns": 1},
             {"appearance.grid_columns": 9},
@@ -256,16 +270,66 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
 
         assert get_setting(db_path, "player.window_height") == 720
         assert get_setting(db_path, "appearance.font_scale") == 115
+        assert get_setting(db_path, "app.window_width") == 1440
+        assert get_setting(db_path, "app.window_height") == 900
         assert get_all_settings(db_path)["appearance.grid_columns"] == 6
+
+        # POST /api/settings/window (sendBeacon target) saves, validates, and respects toggle.
+        r_win = client.post(
+            "/api/settings/window",
+            json={"width": 1320, "height": 860},
+        )
+        assert r_win.status_code == 200
+        assert r_win.json()["saved"] is True
+        assert r_win.json()["settings"]["app.window_width"] == 1320
+        assert r_win.json()["settings"]["app.window_height"] == 860
+
+        r_win_bad = client.post(
+            "/api/settings/window",
+            json={"width": 400, "height": 300},
+        )
+        assert r_win_bad.status_code == 422
+
+        client.patch(
+            "/api/settings",
+            json={"settings": {"app.remember_window_size": False}},
+        )
+        r_win_skip = client.post(
+            "/api/settings/window",
+            json={"width": 1500, "height": 920},
+        )
+        assert r_win_skip.status_code == 200
+        assert r_win_skip.json()["saved"] is False
+        assert get_setting(db_path, "app.window_width") == 1320
+        assert get_setting(db_path, "app.window_height") == 860
+
+        # Non-loopback client rejected.
+        client_remote = TestClient(app, client=("192.168.1.40", 51234))
+        assert (
+            client_remote.post(
+                "/api/settings/window",
+                json={"width": 1200, "height": 780},
+            ).status_code
+            == 403
+        )
 
         # Targeted reset restores only selected keys.
         r_reset_one = client.post(
             "/api/settings/reset",
-            json={"keys": ["appearance.grid_columns", "appearance.font_scale"]},
+            json={
+                "keys": [
+                    "appearance.grid_columns",
+                    "appearance.font_scale",
+                    "app.window_width",
+                    "app.window_height",
+                ]
+            },
         )
         assert r_reset_one.status_code == 200
         assert r_reset_one.json()["settings"]["appearance.grid_columns"] == 4
         assert r_reset_one.json()["settings"]["appearance.font_scale"] == 100
+        assert r_reset_one.json()["settings"]["app.window_width"] == 1280
+        assert r_reset_one.json()["settings"]["app.window_height"] == 800
         assert r_reset_one.json()["settings"]["appearance.theme"] == "light"
 
         # Full reset restores all keys to defaults.

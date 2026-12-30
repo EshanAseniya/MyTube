@@ -278,11 +278,19 @@ export interface AppSettings {
   "appearance.font_scale": number;
   "appearance.grid_columns": number;
   "appearance.sidebar_collapsed": boolean;
+  "app.remember_window_size": boolean;
+  "app.window_width": number;
+  "app.window_height": number;
   "playback.default_click_action": DefaultClickAction;
   "player.remember_window_size": boolean;
   "player.window_width": number;
   "player.window_height": number;
   "player.double_click_pause": boolean;
+}
+
+export interface WindowBoundsResponse {
+  saved: boolean;
+  settings: AppSettings;
 }
 
 export interface SettingsResponse {

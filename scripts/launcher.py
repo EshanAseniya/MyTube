@@ -18,7 +18,17 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.config import APP_NAME, DEFAULT_HOST, DEFAULT_PORT  # noqa: E402
+from backend.config import (  # noqa: E402
+    APP_NAME,
+    DEFAULT_APP_WINDOW_HEIGHT,
+    DEFAULT_APP_WINDOW_WIDTH,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    MAX_APP_WINDOW_HEIGHT,
+    MAX_APP_WINDOW_WIDTH,
+    MIN_APP_WINDOW_HEIGHT,
+    MIN_APP_WINDOW_WIDTH,
+)
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
@@ -108,25 +118,131 @@ def find_app_browser(
     return None
 
 
+def get_screen_work_area() -> tuple[int, int] | None:
+    """Return primary display work-area (width, height) in logical pixels, if available."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        spi_getworkarea = 0x0030
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            spi_getworkarea,
+            0,
+            ctypes.byref(rect),
+            0,
+        )
+        if not ok:
+            return None
+        width = int(rect.right - rect.left)
+        height = int(rect.bottom - rect.top)
+        if width > 0 and height > 0:
+            return (width, height)
+    except Exception:
+        return None
+    return None
+
+
+def clamp_window_size(
+    width: int,
+    height: int,
+    *,
+    min_width: int = MIN_APP_WINDOW_WIDTH,
+    min_height: int = MIN_APP_WINDOW_HEIGHT,
+    max_width: int = MAX_APP_WINDOW_WIDTH,
+    max_height: int = MAX_APP_WINDOW_HEIGHT,
+    screen_bounds: tuple[int, int] | None = None,
+) -> tuple[int, int]:
+    """Clamp desired app window dimensions to safe minimum, maximum, and screen bounds."""
+    eff_min_w = min_width
+    eff_min_h = min_height
+    eff_max_w = max_width
+    eff_max_h = max_height
+    if screen_bounds is not None:
+        sw, sh = screen_bounds
+        if sw > 0:
+            eff_min_w = min(min_width, sw)
+            eff_max_w = min(max_width, sw)
+        if sh > 0:
+            eff_min_h = min(min_height, sh)
+            eff_max_h = min(max_height, sh)
+    clamped_w = max(eff_min_w, min(int(width), eff_max_w))
+    clamped_h = max(eff_min_h, min(int(height), eff_max_h))
+    return (clamped_w, clamped_h)
+
+
+def fetch_app_window_size(
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    *,
+    timeout: float = 1.5,
+) -> tuple[int, int] | None:
+    """Fetch saved app window dimensions from /api/settings (None if disabled or unavailable)."""
+    url = f"{server_url(host, port)}/api/settings"
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return (DEFAULT_APP_WINDOW_WIDTH, DEFAULT_APP_WINDOW_HEIGHT)
+
+    if not isinstance(payload, dict):
+        return (DEFAULT_APP_WINDOW_WIDTH, DEFAULT_APP_WINDOW_HEIGHT)
+    settings = payload.get("settings")
+    if not isinstance(settings, dict):
+        return (DEFAULT_APP_WINDOW_WIDTH, DEFAULT_APP_WINDOW_HEIGHT)
+
+    if settings.get("app.remember_window_size") is False:
+        return None
+
+    raw_w = settings.get("app.window_width", DEFAULT_APP_WINDOW_WIDTH)
+    raw_h = settings.get("app.window_height", DEFAULT_APP_WINDOW_HEIGHT)
+    if (
+        isinstance(raw_w, bool)
+        or not isinstance(raw_w, (int, float))
+        or isinstance(raw_h, bool)
+        or not isinstance(raw_h, (int, float))
+    ):
+        return (DEFAULT_APP_WINDOW_WIDTH, DEFAULT_APP_WINDOW_HEIGHT)
+    return (int(round(raw_w)), int(round(raw_h)))
+
+
 def open_ui(
     url: str,
     *,
     browser_path: str | None = None,
-    popen_fn: Callable[..., Any] = subprocess.Popen,
-    webbrowser_open: Callable[[str], Any] = webbrowser.open,
-    resolve_browser: Callable[[], str | None] = find_app_browser,
+    window_size: tuple[int, int] | None = None,
+    screen_bounds: tuple[int, int] | None = None,
+    popen_fn: Callable[..., Any] | None = None,
+    webbrowser_open: Callable[[str], Any] | None = None,
+    resolve_browser: Callable[[], str | None] | None = None,
 ) -> str:
-    chosen = browser_path if browser_path is not None else resolve_browser()
+    finder = resolve_browser if resolve_browser is not None else find_app_browser
+    chosen = browser_path if browser_path is not None else finder()
     if chosen:
-        popen_fn(
-            [chosen, f"--app={url}"],
+        cmd = [chosen, f"--app={url}"]
+        if window_size is not None:
+            clamped_w, clamped_h = clamp_window_size(
+                window_size[0],
+                window_size[1],
+                screen_bounds=screen_bounds,
+            )
+            cmd.append(f"--window-size={clamped_w},{clamped_h}")
+        launcher_fn = popen_fn if popen_fn is not None else subprocess.Popen
+        launcher_fn(
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
         )
         return "app"
-    webbrowser_open(url)
+    opener = webbrowser_open if webbrowser_open is not None else webbrowser.open
+    opener(url)
     return "browser"
 
 
@@ -231,7 +347,9 @@ def launch(
     health_fn: Callable[[str, int], tuple[str, dict[str, Any] | None]] = check_health,
     start_fn: Callable[..., Any] = start_backend,
     wait_fn: Callable[..., bool] = wait_for_health,
-    open_fn: Callable[[str], str] = open_ui,
+    open_fn: Callable[..., str] = open_ui,
+    window_size_fn: Callable[[str, int], tuple[int, int] | None] = fetch_app_window_size,
+    screen_bounds_fn: Callable[[], tuple[int, int] | None] = get_screen_work_area,
 ) -> str:
     url = server_url(host, port)
     state, _ = health_fn(host, port)
@@ -253,7 +371,12 @@ def launch(
         result = "started"
 
     if not no_browser:
-        open_fn(url)
+        if open_fn is open_ui:
+            desired_size = window_size_fn(host, port)
+            screen_bounds = screen_bounds_fn() if desired_size is not None else None
+            open_fn(url, window_size=desired_size, screen_bounds=screen_bounds)
+        else:
+            open_fn(url)
     return result
 
 

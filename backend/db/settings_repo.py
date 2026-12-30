@@ -6,6 +6,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from backend.config import (
+    DEFAULT_APP_WINDOW_HEIGHT,
+    DEFAULT_APP_WINDOW_WIDTH,
+    MAX_APP_WINDOW_HEIGHT,
+    MAX_APP_WINDOW_WIDTH,
+    MIN_APP_WINDOW_HEIGHT,
+    MIN_APP_WINDOW_WIDTH,
+)
 from backend.db.schema import connect, init_connection
 
 SettingValueType = Literal["bool", "int", "str", "enum"]
@@ -55,6 +63,28 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default=False,
         value_type="bool",
         description="Whether the left navigation sidebar is collapsed.",
+    ),
+    "app.remember_window_size": SettingSpec(
+        key="app.remember_window_size",
+        default=True,
+        value_type="bool",
+        description="Remember the last app window size across launches.",
+    ),
+    "app.window_width": SettingSpec(
+        key="app.window_width",
+        default=DEFAULT_APP_WINDOW_WIDTH,
+        value_type="int",
+        min_value=MIN_APP_WINDOW_WIDTH,
+        max_value=MAX_APP_WINDOW_WIDTH,
+        description="Saved app window width in CSS pixels.",
+    ),
+    "app.window_height": SettingSpec(
+        key="app.window_height",
+        default=DEFAULT_APP_WINDOW_HEIGHT,
+        value_type="int",
+        min_value=MIN_APP_WINDOW_HEIGHT,
+        max_value=MAX_APP_WINDOW_HEIGHT,
+        description="Saved app window height in CSS pixels.",
     ),
     "playback.default_click_action": SettingSpec(
         key="playback.default_click_action",

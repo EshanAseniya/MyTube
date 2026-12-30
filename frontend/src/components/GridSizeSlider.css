@@ -2,11 +2,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  min-height: var(--btn-sm-min-height);
+  padding: var(--btn-sm-padding-y) var(--btn-sm-padding-x);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
+  line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }

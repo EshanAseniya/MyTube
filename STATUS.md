@@ -1,8 +1,8 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 8 + Typography, True Black Dark Theme & Dynamic Font Scaling polish pass
-- **Next Layer:** None (all planned layers 0–8 and typography/theme polish pass implemented and verified)
+- **Completed Layer:** Layer 8 + Typography/Theme polish + Button/Pill Spacing & App Window Size Persistence polish pass
+- **Next Layer:** None (all planned layers 0–8 and UI/launcher polish passes implemented and verified)
 
 ## Portable Binary Status
 - `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
@@ -11,14 +11,18 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests` → **60 passed**, 2 live `mpv` named-pipe tests failed inside sandbox only due to pipe isolation
-- Backend live `mpv` IPC tests (outside sandbox): `.\.venv\Scripts\python.exe -m pytest -v backend\tests\test_mpv_live.py` → **2 passed** (**62/62 total**, 0 skipped, 2 non-blocking deprecation warnings)
+- Backend unit tests (sandbox): `.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py` → **63 passed**, 3 non-blocking deprecation warnings (`test_mpv_live.py` unchanged; live `mpv` IPC verified **2 passed** outside sandbox)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`, local `@fontsource/inter` `.woff2` assets bundled for weights 400/500/600/700)
 - External font CDN audit (`frontend/index.html`, `frontend/src/**/*.css`, `frontend/dist/`) → **0 matches**
-- Hardcoded theme token & `px` `font-size` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size` rules
+- Hardcoded theme token & `px` audit outside `frontend/src/themes/` → **0** colors, **0** raw `border-radius`, **0** raw `box-shadow`, **0** raw `font-family`, **0** `px` `font-size`, **0** `px` `padding` rules
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Button/Pill Spacing & App Window Size Persistence Notes
+- **Proportional button/pill/badge spacing (`frontend/src/themes/tokens.css` & component CSS):** Added semantic `em`-scaled control, button, pill, badge, and line-height tokens (`--leading-tight`/`--leading-snug`/`--leading-normal`, `--btn-padding-*`/`--btn-min-height`, `--btn-sm-*`, `--pill-*`, `--badge-*`, `--control-*`). Replaced fixed `px` / unscaled `rem` paddings and missing `line-height` rules across `App.css`, `Sidebar.css`, `VideoCard.css`, `FilterBar.css`, `VideoDetailDrawer.css`, `BulkActionBar.css`, `HistoryDrawer.css`, `BinaryStatusBanner.css`, `GridSizeSlider.css`, `LibraryModal.css`, `PreviewQueueBar.css`, `ScanStatusBar.css`, `ThumbnailPicker.css`, `LibraryPicker.css`, `LibraryView.css`, and `SettingsPage.css` so buttons, taxonomy pills, chips, badges, and inputs scale comfortably across `85%`–`130%`. Updated `html`/`body`/`#root` + `.app-shell` so shrinking below `--app-min-width` (`760px`) / `--app-min-height` (`480px`) scrolls cleanly instead of clipping or crushing controls.
+- **App window size persistence (`backend/config.py`, `settings_repo.py`, `routes_settings.py`, `scripts/launcher.py`, `useWindowSizePersistence.ts`):** Added shared window size constants (`1280×800` default, `760×480` min, `7680×4320` max) and registered `app.remember_window_size`, `app.window_width`, and `app.window_height` in `SETTINGS_REGISTRY` (no schema migration required — uses existing `app_settings` table). Added loopback-only `POST /api/settings/window` (for `navigator.sendBeacon` on unload and debounced resize saves, respecting `app.remember_window_size`). Added `frontend/src/hooks/useWindowSizePersistence.ts` (skips minimized, fullscreen, and maximized states; debounces resize at `400ms`; flushes on `pagehide`/`beforeunload` via `sendBeacon`), wired into `App.tsx`, and added the **Remember app window size** toggle + saved size readout/reset in `AppearanceSettingsSection.tsx`. Updated `scripts/launcher.py` with `get_screen_work_area()`, `clamp_window_size()`, `fetch_app_window_size()` (via `/api/settings`, zero SQL outside `backend/db/`), and `--window-size=<W>,<H>` in `open_ui()` (lazy `popen_fn`/`resolve_browser` lookup).
+- Added unit tests in `backend/tests/test_layer7_launcher.py` (`open_ui` with `--window-size`, `clamp_window_size`, `fetch_app_window_size`, `launch()` integration) and `backend/tests/test_layer8_ux_settings_mpv.py` (`app.*` defaults, validation, `POST /api/settings/window` save/422/toggle/403, targeted reset).
 
 ## Typography, True Black & Font Scaling Polish Notes
 - **True black dark theme (`frontend/src/themes/dark.css`):** Updated canvas background to `#000000` with elevated surfaces `#0a0a0a` / `#121212` / `#1a1a1a`, hairline borders `#1f1f1f` / `#303030`, `color-scheme: dark`, tuned OLED pill/alert/accent shades, and improved muted text contrast (`#8a8a8a`). Left `light.css` untouched.

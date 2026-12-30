@@ -14,6 +14,11 @@ export function AppearanceSettingsSection() {
   const defaultFontScale = defaults["appearance.font_scale"];
   const columns = settings["appearance.grid_columns"];
   const sidebarCollapsed = settings["appearance.sidebar_collapsed"];
+  const rememberAppWindowSize = settings["app.remember_window_size"];
+  const appWindowWidth = settings["app.window_width"];
+  const appWindowHeight = settings["app.window_height"];
+  const defaultAppWindowWidth = defaults["app.window_width"];
+  const defaultAppWindowHeight = defaults["app.window_height"];
 
   const applyFontScaleLive = (next: number) => {
     const clamped = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, next));
@@ -169,6 +174,49 @@ export function AppearanceSettingsSection() {
             </span>
           </div>
         </label>
+      </div>
+
+      <div className="settings-card">
+        <div className="settings-card__header-row">
+          <label className="settings-toggle">
+            <input
+              type="checkbox"
+              checked={rememberAppWindowSize}
+              onChange={(event) =>
+                void updateSettings({
+                  "app.remember_window_size": event.target.checked,
+                })
+              }
+            />
+            <div>
+              <span className="settings-toggle__title">
+                Remember app window size
+              </span>
+              <span className="settings-toggle__desc">
+                Reopen MyTube at its last normal window dimensions when
+                launched via <code>scripts/launcher.py</code>. Saved size:{" "}
+                <code>
+                  {appWindowWidth}×{appWindowHeight}
+                </code>
+                .
+              </span>
+            </div>
+          </label>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            disabled={
+              saving ||
+              (appWindowWidth === defaultAppWindowWidth &&
+                appWindowHeight === defaultAppWindowHeight)
+            }
+            onClick={() =>
+              void resetSettings(["app.window_width", "app.window_height"])
+            }
+          >
+            Reset
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -144,11 +144,13 @@
 .detail-drawer__select {
   flex: 1;
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--btn-min-height);
+  padding: var(--control-padding-y) var(--control-padding-x);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
+  line-height: var(--leading-snug);
   color: var(--color-text);
 }
 
@@ -161,16 +163,18 @@
 .detail-drawer__pill-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 0.35em;
 }
 
 .assigned-pill {
   display: inline-flex;
-  align-items: center;
+  align-items: stretch;
+  min-height: var(--pill-min-height);
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   overflow: hidden;
   font-size: var(--text-xs);
+  line-height: var(--leading-tight);
 }
 
 .assigned-pill--tag {
@@ -187,16 +191,21 @@
 
 .assigned-pill__filter,
 .assigned-pill__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: 0;
   color: inherit;
   cursor: pointer;
   font-size: var(--text-xs);
-  padding: 2px var(--space-2);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
 }
 
 .assigned-pill__remove {
-  padding-left: var(--space-1);
+  padding: var(--pill-padding-y) 0.55em var(--pill-padding-y) 0.45em;
   border-left: 1px solid var(--color-border);
 }
 

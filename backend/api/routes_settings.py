@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from backend.db.settings_repo import (
     SettingValidationError,
     get_all_settings,
     get_default_settings,
+    get_setting,
     reset_settings,
     update_settings,
 )
+
+_DEFAULT_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
 class SettingsResponse(BaseModel):
@@ -28,7 +32,20 @@ class SettingsResetIn(BaseModel):
     keys: list[str] | None = None
 
 
-def build_settings_router(db_path: Path) -> APIRouter:
+class WindowBoundsIn(BaseModel):
+    width: int
+    height: int
+
+
+class WindowBoundsResponse(BaseModel):
+    saved: bool
+    settings: dict[str, Any]
+
+
+def build_settings_router(
+    db_path: Path,
+    loopback_hosts: Collection[str] = _DEFAULT_LOOPBACK_HOSTS,
+) -> APIRouter:
     router = APIRouter(prefix="/api/settings", tags=["settings"])
 
     @router.get("", response_model=SettingsResponse)
@@ -51,6 +68,37 @@ def build_settings_router(db_path: Path) -> APIRouter:
             settings=updated,
             defaults=get_default_settings(),
         )
+
+    @router.post("/window", response_model=WindowBoundsResponse)
+    def api_save_window_bounds(
+        payload: WindowBoundsIn,
+        request: Request,
+    ) -> WindowBoundsResponse:
+        client_host = request.client.host if request.client else None
+        if client_host not in loopback_hosts:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Window size updates are only allowed from localhost.",
+            )
+        if not get_setting(db_path, "app.remember_window_size"):
+            return WindowBoundsResponse(
+                saved=False,
+                settings=get_all_settings(db_path),
+            )
+        try:
+            updated = update_settings(
+                db_path,
+                {
+                    "app.window_width": payload.width,
+                    "app.window_height": payload.height,
+                },
+            )
+        except SettingValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        return WindowBoundsResponse(saved=True, settings=updated)
 
     @router.post("/reset", response_model=SettingsResponse)
     def api_reset_settings(

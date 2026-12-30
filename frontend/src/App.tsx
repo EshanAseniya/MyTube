@@ -9,6 +9,7 @@ import {
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
 import { LibraryModal } from "./components/LibraryModal";
 import { Sidebar, type AppView } from "./components/Sidebar";
+import { useWindowSizePersistence } from "./hooks/useWindowSizePersistence";
 import { LibraryPicker } from "./pages/LibraryPicker";
 import { LibraryView } from "./pages/LibraryView";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -29,6 +30,7 @@ type ModalState =
   | { kind: "quit" };
 
 export function App() {
+  useWindowSizePersistence();
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loadingLibraries, setLoadingLibraries] = useState(true);

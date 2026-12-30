@@ -28,9 +28,13 @@
 }
 
 .bulk-bar__count {
-  padding: var(--space-1) var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) 0.85em;
   font-size: var(--text-xs);
   font-weight: 700;
+  line-height: var(--leading-tight);
   color: var(--color-accent-contrast);
   background-color: var(--color-accent);
   border-radius: var(--radius-pill);
@@ -113,9 +117,14 @@
 }
 
 .bulk-mode__btn {
-  padding: var(--space-1) var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   background-color: var(--color-surface-elevated);
   border: 0;
@@ -147,8 +156,10 @@
 .bulk-field__input {
   min-width: 0;
   flex: 1 1 140px;
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--btn-sm-min-height);
+  padding: var(--control-padding-y) var(--control-padding-x);
   font-size: var(--text-xs);
+  line-height: var(--leading-snug);
   color: var(--color-text);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
@@ -172,15 +183,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0.35em;
 }
 
 .bulk-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
+  gap: 0.35em;
+  min-height: var(--pill-min-height);
+  padding: var(--pill-padding-y) var(--pill-padding-x);
   font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-tight);
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
 }
@@ -198,7 +212,11 @@
 }
 
 .bulk-chip__remove {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1em 0.25em;
+  margin-left: 0.1em;
   background: transparent;
   border: 0;
   color: inherit;

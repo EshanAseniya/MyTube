@@ -109,6 +109,118 @@ def test_open_ui_app_mode_and_browser_fallback() -> None:
     assert mode2 == "browser"
     assert opened == ["http://127.0.0.1:8765"]
 
+    sized_calls: list[list[str]] = []
+    mode3 = launcher.open_ui(
+        "http://127.0.0.1:8765",
+        browser_path=r"C:\Edge\msedge.exe",
+        window_size=(1440, 900),
+        screen_bounds=(1920, 1040),
+        popen_fn=lambda cmd, **_kw: sized_calls.append(cmd),
+        webbrowser_open=lambda _url: pytest.fail("Should not fall back"),
+    )
+    assert mode3 == "app"
+    assert sized_calls == [
+        [
+            r"C:\Edge\msedge.exe",
+            "--app=http://127.0.0.1:8765",
+            "--window-size=1440,900",
+        ]
+    ]
+
+
+def test_clamp_window_size_min_max_and_screen_bounds() -> None:
+    assert launcher.clamp_window_size(1280, 800, screen_bounds=(1920, 1040)) == (
+        1280,
+        800,
+    )
+    assert launcher.clamp_window_size(400, 200, screen_bounds=(1920, 1040)) == (
+        760,
+        480,
+    )
+    assert launcher.clamp_window_size(3840, 2160, screen_bounds=(1920, 1040)) == (
+        1920,
+        1040,
+    )
+    assert launcher.clamp_window_size(1200, 800, screen_bounds=(640, 400)) == (
+        640,
+        400,
+    )
+    assert launcher.clamp_window_size(99999, 99999, screen_bounds=None) == (
+        7680,
+        4320,
+    )
+
+
+def test_fetch_app_window_size_enabled_disabled_and_fallback() -> None:
+    class _JsonResp:
+        def __init__(self, body: dict[str, object]) -> None:
+            self.status = 200
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def __enter__(self) -> _JsonResp:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return self._raw
+
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_JsonResp(
+            {
+                "settings": {
+                    "app.remember_window_size": True,
+                    "app.window_width": 1360,
+                    "app.window_height": 840,
+                }
+            }
+        ),
+    ):
+        assert launcher.fetch_app_window_size("127.0.0.1", 8765) == (1360, 840)
+
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_JsonResp(
+            {
+                "settings": {
+                    "app.remember_window_size": False,
+                    "app.window_width": 1360,
+                    "app.window_height": 840,
+                }
+            }
+        ),
+    ):
+        assert launcher.fetch_app_window_size("127.0.0.1", 8765) is None
+
+    with patch("urllib.request.urlopen", side_effect=OSError("timeout")):
+        assert launcher.fetch_app_window_size("127.0.0.1", 8765) == (1280, 800)
+
+
+def test_launch_passes_clamped_window_size_to_default_open_ui(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    with (
+        patch.object(launcher, "find_app_browser", return_value=r"C:\Edge\msedge.exe"),
+        patch.object(launcher.subprocess, "Popen", side_effect=lambda cmd, **_kw: calls.append(cmd)),
+    ):
+        result = launcher.launch(
+            "127.0.0.1",
+            8765,
+            root_dir=tmp_path,
+            health_fn=lambda _h, _p: ("ok", {"app_name": APP_NAME, "status": "ok"}),
+            window_size_fn=lambda _h, _p: (2400, 1400),
+            screen_bounds_fn=lambda: (1920, 1040),
+        )
+    assert result == "reused"
+    assert calls == [
+        [
+            r"C:\Edge\msedge.exe",
+            "--app=http://127.0.0.1:8765",
+            "--window-size=1920,1040",
+        ]
+    ]
+
 
 def test_launch_reuses_existing_server_and_avoids_conflict(tmp_path: Path) -> None:
     started: list[int] = []
