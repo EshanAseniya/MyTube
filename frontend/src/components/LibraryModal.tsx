@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { pickFolder } from "../api/system";
 import type { Library, LibraryCreatePayload } from "../types/models";
 import "./LibraryModal.css";
 
@@ -20,6 +21,8 @@ export function LibraryModal({
     initialLibrary?.folders.map((folder) => folder.path) ?? []
   );
   const [folderInput, setFolderInput] = useState("");
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
   const [autoSeedChannel, setAutoSeedChannel] = useState(
     initialLibrary?.auto_seed_channel ?? false
   );
@@ -31,25 +34,58 @@ export function LibraryModal({
 
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) {
+      if (event.key === "Escape" && !saving && !browsing) {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, saving]);
+  }, [onClose, saving, browsing]);
 
-  function handleAddFolder() {
-    const cleaned = folderInput.trim().replace(/^"+|"+$/g, "");
-    if (!cleaned) return;
+  function addFolderPath(rawPath: string): boolean {
+    const cleaned = rawPath.trim().replace(/^"+|"+$/g, "");
+    if (!cleaned) {
+      setFolderError(
+        "Enter a folder path or click Browse… to select a folder."
+      );
+      return false;
+    }
     const normalizedKey = cleaned.toLowerCase();
     if (folders.some((entry) => entry.toLowerCase() === normalizedKey)) {
-      setError("That folder is already in this library.");
-      return;
+      setFolderError("That folder is already in this library.");
+      return false;
     }
     setFolders((prev) => [...prev, cleaned]);
     setFolderInput("");
+    setFolderError(null);
     setError(null);
+    return true;
+  }
+
+  function handleAddFolder() {
+    addFolderPath(folderInput);
+  }
+
+  async function handleBrowseFolder() {
+    setBrowsing(true);
+    setFolderError(null);
+    setError(null);
+    try {
+      const hint = folderInput.trim() || folders[folders.length - 1];
+      const result = await pickFolder(hint);
+      if (result.cancelled || !result.path) {
+        return;
+      }
+      addFolderPath(result.path);
+    } catch (err: unknown) {
+      setFolderError(
+        err instanceof Error
+          ? err.message
+          : "Unable to open the native folder picker."
+      );
+    } finally {
+      setBrowsing(false);
+    }
   }
 
   function handleFolderInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -61,6 +97,7 @@ export function LibraryModal({
 
   function handleRemoveFolder(index: number) {
     setFolders((prev) => prev.filter((_, idx) => idx !== index));
+    setFolderError(null);
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -97,7 +134,9 @@ export function LibraryModal({
       className="modal-backdrop"
       role="presentation"
       onClick={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
+        if (event.target === event.currentTarget && !saving && !browsing) {
+          onClose();
+        }
       }}
     >
       <div
@@ -114,7 +153,7 @@ export function LibraryModal({
             type="button"
             className="library-modal__close"
             onClick={onClose}
-            disabled={saving}
+            disabled={saving || browsing}
             aria-label="Close"
           >
             ×
@@ -142,22 +181,39 @@ export function LibraryModal({
                 type="text"
                 className="field__input"
                 value={folderInput}
-                onChange={(event) => setFolderInput(event.target.value)}
+                onChange={(event) => {
+                  setFolderInput(event.target.value);
+                  if (folderError) setFolderError(null);
+                }}
                 onKeyDown={handleFolderInputKeyDown}
                 placeholder="e.g., D:\Videos\Films"
               />
               <button
                 type="button"
                 className="btn btn--secondary"
+                onClick={() => void handleBrowseFolder()}
+                disabled={browsing || saving}
+              >
+                {browsing ? "Browsing..." : "Browse…"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary"
                 onClick={handleAddFolder}
+                disabled={browsing || saving}
               >
                 Add
               </button>
             </div>
+            {folderError && (
+              <p className="field__error" role="alert">
+                {folderError}
+              </p>
+            )}
             {folders.length === 0 ? (
               <p className="field__hint">
-                No folders added yet. You can add one or more folders now or
-                later.
+                No folders added yet. Click Browse… to choose a folder or paste
+                a path and click Add.
               </p>
             ) : (
               <ul className="folder-list">
@@ -207,14 +263,14 @@ export function LibraryModal({
               type="button"
               className="btn btn--secondary"
               onClick={onClose}
-              disabled={saving}
+              disabled={saving || browsing}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="btn btn--primary"
-              disabled={saving}
+              disabled={saving || browsing}
             >
               {saving
                 ? "Saving..."

@@ -1,38 +1,47 @@
 .app-shell {
-  min-height: 100vh;
   display: flex;
-  flex-direction: column;
+  height: 100vh;
+  min-width: var(--app-min-width);
+  min-height: var(--app-min-height);
+  overflow: hidden;
   background-color: var(--color-bg);
   color: var(--color-text);
 }
 
-.app-header {
-  height: var(--header-height);
-  display: flex;
+.app-shell--stopped {
   align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-6);
-  background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
+  justify-content: center;
+  padding: var(--space-6);
 }
 
-.app-brand {
+.app-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0;
-  background: transparent;
-  border: 0;
-  font-size: var(--text-lg);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--color-text);
-  cursor: pointer;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-banner-slot {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-6) 0;
+}
+
+.app-banner-slot:empty {
+  display: none;
+}
+
+.app-scroll-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6);
 }
 
 .app-brand__mark {
   position: relative;
+  flex-shrink: 0;
   width: 24px;
   height: 18px;
   border-radius: var(--radius-sm);
@@ -53,33 +62,8 @@
   border-color: transparent transparent transparent var(--color-accent);
 }
 
-.app-header__right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.app-header__context {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-}
-
-.app-stopped {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .app-stopped__card {
   text-align: center;
-}
-
-.app-main {
-  flex: 1;
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: var(--space-6);
 }
 
 .btn {

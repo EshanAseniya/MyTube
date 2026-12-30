@@ -183,22 +183,11 @@ export function VideoDetailDrawer({
   }
 
   return (
-    <div
-      className="drawer-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <aside
+      className="detail-drawer"
+      aria-label="Video details"
     >
-      <aside
-        className="detail-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Video details"
-      >
-        <div className="detail-drawer__header">
+      <div className="detail-drawer__header">
           <h2 className="detail-drawer__heading">Video Details</h2>
           <button
             type="button"
@@ -324,10 +313,7 @@ export function VideoDetailDrawer({
                 <button
                   type="button"
                   className="video-pill video-pill--channel"
-                  onClick={() => {
-                    onFilterChannel(video.channel_id!);
-                    onClose();
-                  }}
+                  onClick={() => onFilterChannel(video.channel_id!)}
                   title={`Filter grid by channel: ${video.channel_name}`}
                 >
                   Filter: {video.channel_name}
@@ -385,159 +371,6 @@ export function VideoDetailDrawer({
           </div>
 
           <div className="detail-drawer__field">
-            <div className="detail-drawer__label-row">
-              <span className="detail-drawer__label">Category</span>
-              {video.category_id !== null && video.category_name && (
-                <button
-                  type="button"
-                  className="video-pill video-pill--category"
-                  onClick={() => {
-                    onFilterCategory(video.category_id!);
-                    onClose();
-                  }}
-                  title={`Filter grid by category: ${video.category_name}`}
-                >
-                  Filter: {video.category_name}
-                </button>
-              )}
-            </div>
-            <select
-              className="detail-drawer__select"
-              value={video.category_id ?? ""}
-              disabled={saving}
-              onChange={(event) =>
-                void applyUpdate({
-                  category_id: event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                })
-              }
-              aria-label="Assign category"
-            >
-              <option value="">None</option>
-              {taxonomy.categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="New category name..."
-                value={newCategory}
-                onChange={(event) => setNewCategory(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    void createAndAssign("categories", newCategory, () =>
-                      setNewCategory("")
-                    );
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newCategory.trim()}
-                onClick={() =>
-                  void createAndAssign("categories", newCategory, () =>
-                    setNewCategory("")
-                  )
-                }
-              >
-                + New
-              </button>
-            </div>
-          </div>
-
-          <div className="detail-drawer__field">
-            <span className="detail-drawer__label">Tags</span>
-            <div className="detail-drawer__pill-list">
-              {video.tags.length === 0 ? (
-                <span className="detail-drawer__muted">No tags assigned</span>
-              ) : (
-                video.tags.map((tag) => (
-                  <span key={tag.id} className="assigned-pill assigned-pill--tag">
-                    <button
-                      type="button"
-                      className="assigned-pill__filter"
-                      onClick={() => {
-                        onFilterTag(tag.id);
-                        onClose();
-                      }}
-                      title={`Filter grid by tag: ${tag.name}`}
-                    >
-                      #{tag.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="assigned-pill__remove"
-                      disabled={saving}
-                      onClick={() =>
-                        void applyUpdate({
-                          tag_ids: video.tags
-                            .filter((item) => item.id !== tag.id)
-                            .map((item) => item.id),
-                        })
-                      }
-                      aria-label={`Remove tag ${tag.name}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))
-              )}
-            </div>
-            {availableTags.length > 0 && (
-              <select
-                className="detail-drawer__select"
-                value=""
-                disabled={saving}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  if (!id) return;
-                  void applyUpdate({
-                    tag_ids: [...video.tags.map((t) => t.id), id],
-                  });
-                }}
-                aria-label="Add existing tag"
-              >
-                <option value="">Add existing tag...</option>
-                {availableTags.map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="detail-drawer__inline">
-              <input
-                type="text"
-                className="detail-drawer__input"
-                placeholder="Add or create tag..."
-                value={newTag}
-                onChange={(event) => setNewTag(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    void createAndAssign("tags", newTag, () => setNewTag(""));
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                disabled={saving || !newTag.trim()}
-                onClick={() =>
-                  void createAndAssign("tags", newTag, () => setNewTag(""))
-                }
-              >
-                + Add
-              </button>
-            </div>
-          </div>
-
-          <div className="detail-drawer__field">
             <span className="detail-drawer__label">People</span>
             <div className="detail-drawer__pill-list">
               {video.people.length === 0 ? (
@@ -551,10 +384,7 @@ export function VideoDetailDrawer({
                     <button
                       type="button"
                       className="assigned-pill__filter"
-                      onClick={() => {
-                        onFilterPerson(person.id);
-                        onClose();
-                      }}
+                      onClick={() => onFilterPerson(person.id)}
                       title={`Filter grid by person: ${person.name}`}
                     >
                       @{person.name}
@@ -630,6 +460,153 @@ export function VideoDetailDrawer({
             </div>
           </div>
 
+          <div className="detail-drawer__field">
+            <div className="detail-drawer__label-row">
+              <span className="detail-drawer__label">Category</span>
+              {video.category_id !== null && video.category_name && (
+                <button
+                  type="button"
+                  className="video-pill video-pill--category"
+                  onClick={() => onFilterCategory(video.category_id!)}
+                  title={`Filter grid by category: ${video.category_name}`}
+                >
+                  Filter: {video.category_name}
+                </button>
+              )}
+            </div>
+            <select
+              className="detail-drawer__select"
+              value={video.category_id ?? ""}
+              disabled={saving}
+              onChange={(event) =>
+                void applyUpdate({
+                  category_id: event.target.value
+                    ? Number(event.target.value)
+                    : null,
+                })
+              }
+              aria-label="Assign category"
+            >
+              <option value="">None</option>
+              {taxonomy.categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+            <div className="detail-drawer__inline">
+              <input
+                type="text"
+                className="detail-drawer__input"
+                placeholder="New category name..."
+                value={newCategory}
+                onChange={(event) => setNewCategory(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    void createAndAssign("categories", newCategory, () =>
+                      setNewCategory("")
+                    );
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                disabled={saving || !newCategory.trim()}
+                onClick={() =>
+                  void createAndAssign("categories", newCategory, () =>
+                    setNewCategory("")
+                  )
+                }
+              >
+                + New
+              </button>
+            </div>
+          </div>
+
+          <div className="detail-drawer__field">
+            <span className="detail-drawer__label">Tags</span>
+            <div className="detail-drawer__pill-list">
+              {video.tags.length === 0 ? (
+                <span className="detail-drawer__muted">No tags assigned</span>
+              ) : (
+                video.tags.map((tag) => (
+                  <span key={tag.id} className="assigned-pill assigned-pill--tag">
+                    <button
+                      type="button"
+                      className="assigned-pill__filter"
+                      onClick={() => onFilterTag(tag.id)}
+                      title={`Filter grid by tag: ${tag.name}`}
+                    >
+                      #{tag.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="assigned-pill__remove"
+                      disabled={saving}
+                      onClick={() =>
+                        void applyUpdate({
+                          tag_ids: video.tags
+                            .filter((item) => item.id !== tag.id)
+                            .map((item) => item.id),
+                        })
+                      }
+                      aria-label={`Remove tag ${tag.name}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            {availableTags.length > 0 && (
+              <select
+                className="detail-drawer__select"
+                value=""
+                disabled={saving}
+                onChange={(event) => {
+                  const id = Number(event.target.value);
+                  if (!id) return;
+                  void applyUpdate({
+                    tag_ids: [...video.tags.map((t) => t.id), id],
+                  });
+                }}
+                aria-label="Add existing tag"
+              >
+                <option value="">Add existing tag...</option>
+                {availableTags.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="detail-drawer__inline">
+              <input
+                type="text"
+                className="detail-drawer__input"
+                placeholder="Add or create tag..."
+                value={newTag}
+                onChange={(event) => setNewTag(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    void createAndAssign("tags", newTag, () => setNewTag(""));
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                disabled={saving || !newTag.trim()}
+                onClick={() =>
+                  void createAndAssign("tags", newTag, () => setNewTag(""))
+                }
+              >
+                + Add
+              </button>
+            </div>
+          </div>
+
           <ThumbnailPicker
             libraryId={libraryId}
             video={video}
@@ -662,7 +639,6 @@ export function VideoDetailDrawer({
             </dl>
           </div>
         </div>
-      </aside>
-    </div>
+    </aside>
   );
 }

@@ -1,49 +1,34 @@
-import { useEffect, useState } from "react";
+import { useSettings } from "../hooks/useSettings";
 import "./GridSizeSlider.css";
 
-const STORAGE_KEY = "mytube.gridCardMinWidth";
-const DEFAULT_WIDTH = 260;
-const MIN_WIDTH = 180;
-const MAX_WIDTH = 440;
-
-function readInitialWidth(): number {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_WIDTH;
-    const parsed = Number.parseInt(raw, 10);
-    if (!Number.isFinite(parsed)) return DEFAULT_WIDTH;
-    return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, parsed));
-  } catch {
-    return DEFAULT_WIDTH;
-  }
-}
+const MIN_COLUMNS = 2;
+const MAX_COLUMNS = 8;
 
 export function GridSizeSlider() {
-  const [width, setWidth] = useState<number>(readInitialWidth);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty("--card-min-width", `${width}px`);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, String(width));
-    } catch {
-      // Ignore storage quota or restricted mode errors.
-    }
-  }, [width]);
+  const { settings, updateSettings } = useSettings();
+  const columns = settings["appearance.grid_columns"];
 
   return (
-    <label className="grid-slider" title="Adjust video card width">
-      <span className="grid-slider__label">Size</span>
+    <label className="grid-slider" title="Columns per row">
+      <span className="grid-slider__label">Columns</span>
       <input
         type="range"
         className="grid-slider__input"
-        min={MIN_WIDTH}
-        max={MAX_WIDTH}
-        step={10}
-        value={width}
-        onChange={(event) => setWidth(Number(event.target.value))}
-        aria-label="Grid card size"
+        min={MIN_COLUMNS}
+        max={MAX_COLUMNS}
+        step={1}
+        value={columns}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          document.documentElement.style.setProperty(
+            "--grid-columns",
+            String(next)
+          );
+          void updateSettings({ "appearance.grid_columns": next });
+        }}
+        aria-label="Columns per row"
       />
-      <span className="grid-slider__value">{width}px</span>
+      <span className="grid-slider__value">{columns}</span>
     </label>
   );
 }

@@ -1,13 +1,18 @@
 .video-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  overflow: visible;
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.video-card--menu-open {
+  z-index: 25;
 }
 
 .video-card:hover {
@@ -84,6 +89,7 @@
   width: 100%;
   aspect-ratio: 16 / 9;
   background-color: var(--color-surface-elevated);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   overflow: hidden;
 }
 
@@ -148,65 +154,19 @@
   border: 1px solid var(--color-warning-border);
 }
 
+.video-card__badge--launching {
+  bottom: var(--space-2);
+  left: var(--space-2);
+  top: auto;
+  right: auto;
+  color: var(--color-accent-contrast);
+  background-color: var(--color-accent);
+}
+
 .video-card__badge--status {
   top: var(--space-2);
   right: var(--space-2);
   bottom: auto;
-}
-
-.video-card__play-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 140ms ease;
-}
-
-.video-card:hover .video-card__play-overlay,
-.video-card:focus-within .video-card__play-overlay {
-  opacity: 1;
-}
-
-.video-card__play-btn {
-  pointer-events: auto;
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--color-accent-contrast);
-  background-color: var(--color-accent);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
-}
-
-.video-card__play-btn:hover:not(:disabled) {
-  background-color: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
-}
-
-.video-card__play-btn:disabled {
-  opacity: 0.7;
-  cursor: wait;
-}
-
-.video-card__play-btn--secondary {
-  background-color: var(--color-overlay);
-  border-color: var(--color-border-strong);
-  color: var(--color-overlay-text);
-  font-weight: 600;
-}
-
-.video-card__play-btn--secondary:hover:not(:disabled) {
-  background-color: var(--color-overlay-strong);
-  border-color: var(--color-overlay-text);
 }
 
 .video-card__progress {
@@ -232,7 +192,15 @@
   padding: var(--space-3);
 }
 
+.video-card__title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
 .video-card__title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -244,6 +212,73 @@
   overflow: hidden;
 }
 
+.video-card__menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.video-card__menu-btn {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.video-card__menu-btn:hover,
+.video-card--menu-open .video-card__menu-btn {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.video-card__menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 30;
+  min-width: 170px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: var(--color-surface-elevated);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+
+.video-card__menu-item {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.video-card__menu-item:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+}
+
+.video-card__menu-item:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
 .video-card__meta {
   display: flex;
   flex-wrap: wrap;
@@ -253,7 +288,13 @@
   color: var(--color-text-muted);
 }
 
-.video-card__pills {
+.video-card__pill-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.video-card__pill-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);

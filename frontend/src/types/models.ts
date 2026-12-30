@@ -270,3 +270,26 @@ export interface ViewHistoryEntry {
 export interface ClearHistoryResponse {
   deleted_count: number;
 }
+
+export type DefaultClickAction = "from_start" | "resume";
+
+export interface AppSettings {
+  "appearance.theme": "dark" | "light";
+  "appearance.grid_columns": number;
+  "appearance.sidebar_collapsed": boolean;
+  "playback.default_click_action": DefaultClickAction;
+  "player.remember_window_size": boolean;
+  "player.window_width": number;
+  "player.window_height": number;
+  "player.double_click_pause": boolean;
+}
+
+export interface SettingsResponse {
+  settings: AppSettings;
+  defaults: AppSettings;
+}
+
+export interface PickFolderResponse {
+  path: string | null;
+  cancelled: boolean;
+}

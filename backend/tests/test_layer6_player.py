@@ -23,6 +23,7 @@ from backend.player.interfaces import (
     PlaybackSessionInfo,
     PlayResult,
     ProgressCallback,
+    WindowSizeCallback,
 )
 from backend.player.manager import PlaybackManager
 from backend.player.mpv_adapter import build_mpv_command, parse_mpv_ipc_message
@@ -58,6 +59,7 @@ class FakePlayerAdapter:
         *,
         on_progress: ProgressCallback,
         on_exit: ExitCallback,
+        on_window_size: WindowSizeCallback | None = None,
     ) -> PlayResult:
         if not self.available:
             return PlayResult(

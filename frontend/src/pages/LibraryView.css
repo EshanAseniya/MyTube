@@ -1,3 +1,18 @@
+.library-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.library-workspace__main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6);
+}
+
 .library-view {
   display: flex;
   flex-direction: column;
@@ -116,7 +131,7 @@
 
 .library-view__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min-width), 1fr));
+  grid-template-columns: repeat(var(--grid-columns, 4), minmax(0, 1fr));
   gap: var(--space-4);
 }
 

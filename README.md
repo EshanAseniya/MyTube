@@ -9,15 +9,17 @@ User video files are **never modified, moved, renamed, or deleted**.
 - **Backend (`backend/`):** Python + FastAPI + Uvicorn + Pydantic v2 + stdlib `sqlite3` (WAL mode, FTS5).
   - `config.py` — centralized `APP_NAME = "MyTube"`, paths, and `./bin/` binary resolver.
   - `server.py` — Uvicorn server runner with graceful `POST /api/shutdown` support (loopback-only).
-  - `db/` — schema, migrations, and repository modules (`libraries_repo.py`, `videos_repo.py`, `taxonomy_repo.py`, `history_repo.py`). All SQL stays strictly inside `backend/db/`.
+  - `db/` — schema, migrations, and repository modules (`libraries_repo.py`, `videos_repo.py`, `taxonomy_repo.py`, `history_repo.py`, `settings_repo.py`). All SQL stays strictly inside `backend/db/`.
   - `media/` — partial-hash fingerprinting, recursive scanner, `ffprobe`/`ffmpeg` processor (thumbnails, 5-frame picker, stitched WebM hover previews), and throttled background preview queue.
-  - `player/` — multi-window detached `mpv.exe` launcher and Windows named-pipe IPC progress tracker.
-  - `api/` — thin FastAPI routers delegating to repositories and managers.
+  - `player/` — multi-window detached `mpv.exe` launcher, global window-size persistence, managed `input.conf` bindings, and Windows named-pipe IPC progress tracker.
+  - `system_dialogs.py` — native Windows folder picker dialog helper (subprocess `tkinter` with PowerShell `FolderBrowserDialog` fallback).
+  - `api/` — thin FastAPI routers delegating to repositories and managers (including `/api/settings` and loopback-only `/api/system/pick-folder`).
 - **Frontend (`frontend/`):** React + TypeScript + Vite with modular CSS.
-  - `src/themes/` — semantic design tokens (`tokens.css`, `dark.css`, `light.css`, `registry.ts`). Zero hardcoded colors, radii, or shadows outside `themes/`.
+  - `src/themes/` — semantic design tokens (`tokens.css`, `dark.css`, `light.css`, `registry.ts`) plus custom slim scrollbar tokens. Zero hardcoded colors, radii, or shadows outside `themes/`.
   - `src/api/` — typed API client layer (components never call `fetch()` directly).
-  - `src/pages/` — `LibraryPicker` (startup home screen) and `LibraryView`.
-  - `src/components/` — focused cards, filter bar, bulk action bar, detail drawer, thumbnail picker, scan/preview status strips, and history drawer.
+  - `src/hooks/useSettings.tsx` — shared settings context persisted in SQLite (`app_settings`) and mirrored to `localStorage` for instant load.
+  - `src/pages/` — `LibraryPicker` (startup home screen), `LibraryView`, and `SettingsPage`.
+  - `src/components/` — collapsible `Sidebar`, focused cards with click-to-play and horizontal `⋯` menu, `FilterBar` with smooth column slider (`2`–`8`), `BulkActionBar`, docked `VideoDetailDrawer` & `HistoryDrawer` (no dark overlay), `ThumbnailPicker`, scan/preview status strips, and modular `settings/` section registry (`General`, `Appearance`, `Playback`, `Player (mpv)`).
 - **Scripts (`scripts/`):** Windows launcher, windowless entry point, shutdown helper, and Desktop shortcut creator.
 
 ## Setup
@@ -63,9 +65,28 @@ User video files are **never modified, moved, renamed, or deleted**.
   ```
   Creates `MyTube.lnk` on your Desktop pointing to `scripts\launch.pyw` with `frontend\public\favicon.ico`.
 
-## Themes
+## Player Ergonomics & Optional OSC (`mpv`)
 
-The default theme is `dark`. Use the **Light theme / Dark theme** button in the header to toggle themes (persisted in `localStorage`). To add a custom theme:
+- **Global window size memory:** MyTube remembers the last resized `mpv` window size globally in `app_settings` (default `960x540`, with `--autofit-larger=85%x85%` so 4K videos never open oversized). Fullscreen, maximized, and minimized states are ignored. Toggle or reset this under **Settings → Player (mpv)**.
+- **Double-click to pause/play:** Enabled by default. MyTube passes a managed `.cache/mpv/input.conf` file with:
+  ```text
+  MBTN_LEFT_DBL cycle pause
+  WHEEL_UP add volume 5
+  WHEEL_DOWN add volume -5
+  ```
+- **Optional YouTube-style OSC (`ModernZ` / `uosc`):** MyTube leaves `./bin/mpv/portable_config/` untouched (gitignored via `bin/mpv/`). To install a modern on-screen controller, place scripts and configs inside `./bin/mpv/portable_config/scripts/` (e.g., [ModernZ](https://github.com/Samillion/ModernZ) or [uosc](https://github.com/tomasklaen/uosc)) and set `osc=no` in `./bin/mpv/portable_config/mpv.conf` as instructed by the script's README.
+
+## Settings & Themes
+
+Open **Settings** from the left sidebar to configure:
+- **General:** Read-only guarantee, portable binary status, and reset all settings.
+- **Appearance:** Theme (`dark` / `light`, also toggleable in the sidebar footer), Grid Columns (`2`–`8`), and sidebar collapsed state.
+- **Playback:** Default click playback action (`From start` or `Resume from last position`). Card clicks launch `mpv` directly; use the card's horizontal `⋯` menu for **Details & Edit**, **Play from start**, **Resume**, or **Select**.
+- **Player (mpv):** Global window size memory, width/height override, and double-click pause toggle.
+
+To add a custom settings section later, add a focused component in `frontend/src/components/settings/` and register it in `frontend/src/components/settings/registry.ts` (and register any new backend keys/validators in `backend/db/settings_repo.py`).
+
+The default theme is `dark`. To add a custom theme:
 1. Copy `frontend/src/themes/dark.css` to a new file (e.g. `nord.css`) with `[data-theme="nord"]`.
 2. Import it in `frontend/src/main.tsx`.
 3. Register it in `frontend/src/themes/registry.ts`.

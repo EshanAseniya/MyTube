@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -176,6 +176,12 @@ BEGIN
     WHERE library_id = OLD.library_id AND category_id = OLD.id;
 END;
 
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_library_folders_library
     ON library_folders(library_id);
 CREATE INDEX IF NOT EXISTS idx_channels_library
@@ -234,6 +240,15 @@ def init_connection(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "ALTER TABLE videos ADD COLUMN preview_version INTEGER NOT NULL DEFAULT 1;"
             )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
 

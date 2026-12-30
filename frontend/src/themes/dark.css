@@ -56,4 +56,8 @@
   --color-overlay-text: #f1f1f1;
   --color-progress-track: rgba(255, 255, 255, 0.22);
   --color-progress-fill: #ff4444;
+
+  --color-scrollbar-track: transparent;
+  --color-scrollbar-thumb: #3a3a3a;
+  --color-scrollbar-thumb-hover: #555555;
 }

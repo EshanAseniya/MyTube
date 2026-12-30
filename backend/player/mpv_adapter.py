@@ -19,6 +19,7 @@ from backend.player.interfaces import (
     PlaybackSessionInfo,
     PlayResult,
     ProgressCallback,
+    WindowSizeCallback,
 )
 
 if sys.platform == "win32":
@@ -85,6 +86,15 @@ if sys.platform == "win32":
 
 REQ_GET_DURATION = 101
 REQ_GET_TIME_POS = 102
+REQ_GET_OSD_WIDTH = 103
+REQ_GET_OSD_HEIGHT = 104
+REQ_GET_FULLSCREEN = 105
+REQ_GET_MAXIMIZED = 106
+
+_MIN_WINDOW_WIDTH = 320
+_MAX_WINDOW_WIDTH = 7680
+_MIN_WINDOW_HEIGHT = 180
+_MAX_WINDOW_HEIGHT = 4320
 
 
 @dataclass(frozen=True)
@@ -92,6 +102,11 @@ class MpvIpcUpdate:
     time_pos: float | None = None
     duration: float | None = None
     eof_reached: bool = False
+    osd_width: int | None = None
+    osd_height: int | None = None
+    fullscreen: bool | None = None
+    window_maximized: bool | None = None
+    window_minimized: bool | None = None
 
 
 def _now_iso() -> str:
@@ -107,6 +122,15 @@ def _valid_float(value: Any, *, allow_zero: bool) -> float | None:
     if allow_zero:
         return f if f >= 0.0 else None
     return f if f > 0.0 else None
+
+
+def _valid_int_dim(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    f = float(value)
+    if not math.isfinite(f) or f < 1.0:
+        return None
+    return int(round(f))
 
 
 def parse_mpv_ipc_message(line: str) -> MpvIpcUpdate | None:
@@ -138,6 +162,18 @@ def parse_mpv_ipc_message(line: str) -> MpvIpcUpdate | None:
             if data is True:
                 return MpvIpcUpdate(eof_reached=True)
             return None
+        if name == "osd-width":
+            w = _valid_int_dim(data)
+            return MpvIpcUpdate(osd_width=w) if w is not None else None
+        if name == "osd-height":
+            h = _valid_int_dim(data)
+            return MpvIpcUpdate(osd_height=h) if h is not None else None
+        if name == "fullscreen":
+            return MpvIpcUpdate(fullscreen=data) if isinstance(data, bool) else None
+        if name == "window-maximized":
+            return MpvIpcUpdate(window_maximized=data) if isinstance(data, bool) else None
+        if name == "window-minimized":
+            return MpvIpcUpdate(window_minimized=data) if isinstance(data, bool) else None
         return None
 
     if event == "end-file":
@@ -146,16 +182,29 @@ def parse_mpv_ipc_message(line: str) -> MpvIpcUpdate | None:
         return None
 
     request_id = payload.get("request_id")
-    if request_id == REQ_GET_DURATION and payload.get("error") == "success":
-        dur = _valid_float(payload.get("data"), allow_zero=False)
-        if dur is not None:
-            return MpvIpcUpdate(duration=dur)
-        return None
-    if request_id == REQ_GET_TIME_POS and payload.get("error") == "success":
-        pos = _valid_float(payload.get("data"), allow_zero=True)
-        if pos is not None:
-            return MpvIpcUpdate(time_pos=pos)
-        return None
+    if payload.get("error") == "success":
+        if request_id == REQ_GET_DURATION:
+            dur = _valid_float(payload.get("data"), allow_zero=False)
+            if dur is not None:
+                return MpvIpcUpdate(duration=dur)
+            return None
+        if request_id == REQ_GET_TIME_POS:
+            pos = _valid_float(payload.get("data"), allow_zero=True)
+            if pos is not None:
+                return MpvIpcUpdate(time_pos=pos)
+            return None
+        if request_id == REQ_GET_OSD_WIDTH:
+            w = _valid_int_dim(payload.get("data"))
+            return MpvIpcUpdate(osd_width=w) if w is not None else None
+        if request_id == REQ_GET_OSD_HEIGHT:
+            h = _valid_int_dim(payload.get("data"))
+            return MpvIpcUpdate(osd_height=h) if h is not None else None
+        if request_id == REQ_GET_FULLSCREEN:
+            data = payload.get("data")
+            return MpvIpcUpdate(fullscreen=data) if isinstance(data, bool) else None
+        if request_id == REQ_GET_MAXIMIZED:
+            data = payload.get("data")
+            return MpvIpcUpdate(window_maximized=data) if isinstance(data, bool) else None
 
     return None
 
@@ -167,6 +216,9 @@ def build_mpv_command(
     pipe_name: str,
     start_position: float = 0.0,
     title: str | None = None,
+    window_geometry: str | None = None,
+    autofit_larger: str | None = None,
+    input_conf_path: Path | None = None,
     extra_args: tuple[str, ...] = (),
 ) -> list[str]:
     cmd = [
@@ -179,6 +231,12 @@ def build_mpv_command(
     is_vo_null = any(arg.startswith("--vo=null") for arg in extra_args)
     if not is_vo_null:
         cmd.append("--force-window=immediate")
+        if window_geometry:
+            cmd.append(f"--geometry={window_geometry}")
+        if autofit_larger:
+            cmd.append(f"--autofit-larger={autofit_larger}")
+        if input_conf_path is not None:
+            cmd.append(f"--input-conf={input_conf_path}")
     if title:
         cmd.append(f"--force-media-title={title}")
     if start_position > 0.0 and math.isfinite(start_position):
@@ -358,6 +416,7 @@ class MpvPlayerAdapter:
         *,
         on_progress: ProgressCallback,
         on_exit: ExitCallback,
+        on_window_size: WindowSizeCallback | None = None,
     ) -> PlayResult:
         mpv_info = resolve_binary("mpv", self._bin_dir)
         if not mpv_info.available or not mpv_info.path:
@@ -377,6 +436,9 @@ class MpvPlayerAdapter:
             pipe_name=request.pipe_name,
             start_position=request.start_position,
             title=request.title,
+            window_geometry=request.window_geometry,
+            autofit_larger=request.autofit_larger,
+            input_conf_path=request.input_conf_path,
             extra_args=self._extra_args,
         )
 
@@ -420,7 +482,7 @@ class MpvPlayerAdapter:
         tracked = _TrackedSession(info=session_info, process=proc)
         thread = threading.Thread(
             target=self._track_session,
-            args=(tracked, on_progress, on_exit),
+            args=(tracked, on_progress, on_exit, on_window_size),
             name=f"mpv-ipc-{request.session_id[:8]}",
             daemon=True,
         )
@@ -472,6 +534,7 @@ class MpvPlayerAdapter:
         tracked: _TrackedSession,
         on_progress: ProgressCallback,
         on_exit: ExitCallback,
+        on_window_size: WindowSizeCallback | None = None,
     ) -> None:
         session_id = tracked.info.session_id
         pipe_name = tracked.info.pipe_name
@@ -485,9 +548,48 @@ class MpvPlayerAdapter:
         last_persisted_at = 0.0
         last_poll_at = 0.0
 
+        cur_w: int | None = None
+        cur_h: int | None = None
+        is_fullscreen = False
+        is_maximized = False
+        is_minimized = False
+        last_valid_window_size: tuple[int, int] | None = None
+        last_saved_window_size: tuple[int, int] | None = None
+        last_size_saved_at = 0.0
+
+        def _update_valid_window_size() -> None:
+            nonlocal last_valid_window_size
+            if is_fullscreen or is_maximized or is_minimized:
+                return
+            if cur_w is None or cur_h is None:
+                return
+            if (
+                _MIN_WINDOW_WIDTH <= cur_w <= _MAX_WINDOW_WIDTH
+                and _MIN_WINDOW_HEIGHT <= cur_h <= _MAX_WINDOW_HEIGHT
+            ):
+                last_valid_window_size = (cur_w, cur_h)
+
+        def _maybe_save_window_size(force: bool = False) -> None:
+            nonlocal last_saved_window_size, last_size_saved_at
+            if on_window_size is None or last_valid_window_size is None:
+                return
+            if last_valid_window_size == last_saved_window_size:
+                return
+            now = time.monotonic()
+            if not force and (now - last_size_saved_at) < self._persist_interval_sec:
+                return
+            last_saved_window_size = last_valid_window_size
+            last_size_saved_at = now
+            try:
+                on_window_size(last_valid_window_size[0], last_valid_window_size[1])
+            except Exception:
+                pass
+
         def _process_lines(lines: list[str]) -> bool:
             nonlocal last_pos, last_duration, eof_reached
+            nonlocal cur_w, cur_h, is_fullscreen, is_maximized, is_minimized
             changed = False
+            size_changed = False
             for line in lines:
                 upd = parse_mpv_ipc_message(line)
                 if upd is None:
@@ -501,6 +603,24 @@ class MpvPlayerAdapter:
                 if upd.eof_reached:
                     eof_reached = True
                     changed = True
+                if upd.osd_width is not None:
+                    cur_w = upd.osd_width
+                    size_changed = True
+                if upd.osd_height is not None:
+                    cur_h = upd.osd_height
+                    size_changed = True
+                if upd.fullscreen is not None:
+                    is_fullscreen = upd.fullscreen
+                    size_changed = True
+                if upd.window_maximized is not None:
+                    is_maximized = upd.window_maximized
+                    size_changed = True
+                if upd.window_minimized is not None:
+                    is_minimized = upd.window_minimized
+                    size_changed = True
+            if size_changed:
+                _update_valid_window_size()
+                _maybe_save_window_size(force=False)
             return changed
 
         def _maybe_persist(force: bool = False) -> None:
@@ -541,11 +661,31 @@ class MpvPlayerAdapter:
                 pipe.send_json({"command": ["observe_property", 1, "time-pos"]})
                 pipe.send_json({"command": ["observe_property", 2, "duration"]})
                 pipe.send_json({"command": ["observe_property", 3, "eof-reached"]})
+                pipe.send_json({"command": ["observe_property", 4, "osd-width"]})
+                pipe.send_json({"command": ["observe_property", 5, "osd-height"]})
+                pipe.send_json({"command": ["observe_property", 6, "fullscreen"]})
+                pipe.send_json({"command": ["observe_property", 7, "window-maximized"]})
+                pipe.send_json({"command": ["observe_property", 8, "window-minimized"]})
                 pipe.send_json(
                     {"command": ["get_property", "duration"], "request_id": REQ_GET_DURATION}
                 )
                 pipe.send_json(
                     {"command": ["get_property", "time-pos"], "request_id": REQ_GET_TIME_POS}
+                )
+                pipe.send_json(
+                    {"command": ["get_property", "osd-width"], "request_id": REQ_GET_OSD_WIDTH}
+                )
+                pipe.send_json(
+                    {"command": ["get_property", "osd-height"], "request_id": REQ_GET_OSD_HEIGHT}
+                )
+                pipe.send_json(
+                    {"command": ["get_property", "fullscreen"], "request_id": REQ_GET_FULLSCREEN}
+                )
+                pipe.send_json(
+                    {
+                        "command": ["get_property", "window-maximized"],
+                        "request_id": REQ_GET_MAXIMIZED,
+                    }
                 )
                 last_poll_at = time.monotonic()
 
@@ -575,6 +715,7 @@ class MpvPlayerAdapter:
                     self._shutdown_event.wait(0.05)
         finally:
             pipe.close()
+            _maybe_save_window_size(force=True)
             try:
                 on_exit(last_pos, last_duration, eof_reached)
             except Exception:

@@ -8,14 +8,10 @@ import {
 } from "./api/libraries";
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
 import { LibraryModal } from "./components/LibraryModal";
+import { Sidebar, type AppView } from "./components/Sidebar";
 import { LibraryPicker } from "./pages/LibraryPicker";
 import { LibraryView } from "./pages/LibraryView";
-import {
-  applyTheme,
-  loadSavedTheme,
-  nextTheme,
-  type ThemeId,
-} from "./themes/registry";
+import { SettingsPage } from "./pages/SettingsPage";
 import type {
   HealthResponse,
   Library,
@@ -37,18 +33,15 @@ export function App() {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loadingLibraries, setLoadingLibraries] = useState(true);
   const [librariesError, setLibrariesError] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<AppView>("picker");
   const [selectedLibraryId, setSelectedLibraryId] = useState<number | null>(
     null
   );
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [deleting, setDeleting] = useState(false);
   const [quitting, setQuitting] = useState(false);
   const [serverStopped, setServerStopped] = useState(false);
-  const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
 
   const loadLibraries = useCallback(async () => {
     setLibrariesError(null);
@@ -87,6 +80,28 @@ export function App() {
       ? null
       : (libraries.find((item) => item.id === selectedLibraryId) ?? null);
 
+  function handleGoPicker() {
+    setActiveView("picker");
+    setSelectedLibraryId(null);
+    setHistoryOpen(false);
+  }
+
+  function handleSelectLibrary(library: Library) {
+    setSelectedLibraryId(library.id);
+    setHistoryOpen(false);
+    setActiveView("library");
+  }
+
+  function handleToggleHistory() {
+    if (selectedLibraryId === null) return;
+    if (activeView !== "library") {
+      setActiveView("library");
+      setHistoryOpen(true);
+    } else {
+      setHistoryOpen((prev) => !prev);
+    }
+  }
+
   async function handleSaveLibrary(payload: LibraryCreatePayload) {
     if (modal.kind === "create") {
       await createLibrary(payload);
@@ -104,6 +119,8 @@ export function App() {
       await deleteLibrary(modal.library.id);
       if (selectedLibraryId === modal.library.id) {
         setSelectedLibraryId(null);
+        setActiveView("picker");
+        setHistoryOpen(false);
       }
       setModal({ kind: "closed" });
       await loadLibraries();
@@ -135,77 +152,67 @@ export function App() {
 
   if (serverStopped) {
     return (
-      <div className="app-shell">
-        <main className="app-main app-stopped">
-          <div className="confirm-dialog app-stopped__card">
-            <h1 className="confirm-dialog__title">{appName} stopped</h1>
-            <p className="confirm-dialog__body">
-              The local backend shut down cleanly and flushed active playback
-              progress. You can close this window.
-            </p>
-          </div>
-        </main>
+      <div className="app-shell app-shell--stopped">
+        <div className="confirm-dialog app-stopped__card">
+          <h1 className="confirm-dialog__title">{appName} stopped</h1>
+          <p className="confirm-dialog__body">
+            The local backend shut down cleanly and flushed active playback
+            progress. You can close this window.
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <button
-          type="button"
-          className="app-brand"
-          onClick={() => setSelectedLibraryId(null)}
-        >
-          <span className="app-brand__mark" aria-hidden="true" />
-          <span>{appName}</span>
-        </button>
-        <div className="app-header__right">
-          {selectedLibrary && (
-            <span className="app-header__context">{selectedLibrary.name}</span>
-          )}
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={() => setTheme((prev) => nextTheme(prev))}
-            title="Switch theme"
-            aria-label={`Switch theme (current: ${theme})`}
-          >
-            {theme === "dark" ? "Light theme" : "Dark theme"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--danger-ghost btn--sm"
-            onClick={() => setModal({ kind: "quit" })}
-            title="Stop the background MyTube server"
-          >
-            Quit
-          </button>
-        </div>
-      </header>
+      <Sidebar
+        appName={appName}
+        libraries={libraries}
+        activeView={activeView}
+        selectedLibraryId={selectedLibraryId}
+        historyOpen={historyOpen}
+        onGoPicker={handleGoPicker}
+        onSelectLibrary={handleSelectLibrary}
+        onCreateLibrary={() => setModal({ kind: "create" })}
+        onToggleHistory={handleToggleHistory}
+        onOpenSettings={() => setActiveView("settings")}
+        onRequestQuit={() => setModal({ kind: "quit" })}
+      />
 
-      <main className="app-main">
-        {health && <BinaryStatusBanner binaries={health.binaries} />}
+      <div className="app-body">
+        {health && (
+          <div className="app-banner-slot">
+            <BinaryStatusBanner binaries={health.binaries} />
+          </div>
+        )}
 
-        {selectedLibrary ? (
+        {activeView === "settings" ? (
+          <main className="app-scroll-page">
+            <SettingsPage health={health} />
+          </main>
+        ) : activeView === "library" && selectedLibrary ? (
           <LibraryView
             library={selectedLibrary}
-            onBack={() => setSelectedLibraryId(null)}
+            historyOpen={historyOpen}
+            onHistoryOpenChange={setHistoryOpen}
             onEdit={(library) => setModal({ kind: "edit", library })}
             onVideosChanged={() => void loadLibraries()}
           />
         ) : (
-          <LibraryPicker
-            libraries={libraries}
-            loading={loadingLibraries}
-            error={librariesError}
-            onSelect={(library) => setSelectedLibraryId(library.id)}
-            onCreate={() => setModal({ kind: "create" })}
-            onEdit={(library) => setModal({ kind: "edit", library })}
-            onDelete={(library) => setModal({ kind: "delete", library })}
-          />
+          <main className="app-scroll-page">
+            <LibraryPicker
+              libraries={libraries}
+              loading={loadingLibraries}
+              error={librariesError}
+              onSelect={handleSelectLibrary}
+              onCreate={() => setModal({ kind: "create" })}
+              onEdit={(library) => setModal({ kind: "edit", library })}
+              onDelete={(library) => setModal({ kind: "delete", library })}
+            />
+          </main>
         )}
-      </main>
+      </div>
 
       {(modal.kind === "create" || modal.kind === "edit") && (
         <LibraryModal
@@ -261,6 +268,7 @@ export function App() {
           </div>
         </div>
       )}
+
       {modal.kind === "quit" && (
         <div
           className="modal-backdrop"

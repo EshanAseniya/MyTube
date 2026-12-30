@@ -15,6 +15,8 @@ from backend.api.routes_libraries import build_libraries_router
 from backend.api.routes_player import build_player_router
 from backend.api.routes_previews import build_previews_router
 from backend.api.routes_scan import build_scan_router
+from backend.api.routes_settings import build_settings_router
+from backend.api.routes_system import FolderPickerFn, build_system_router
 from backend.api.routes_taxonomy import build_taxonomy_router
 from backend.api.routes_videos import build_videos_router
 from backend.config import (
@@ -64,6 +66,7 @@ def create_app(
     db_path: Path | None = None,
     media_processor: MediaProcessor | None = None,
     player_adapter: PlayerAdapter | None = None,
+    folder_picker: FolderPickerFn | None = None,
     shutdown_callback: Callable[[], None] | None = None,
 ) -> FastAPI:
     resolved_db = db_path if db_path is not None else get_db_path()
@@ -96,6 +99,7 @@ def create_app(
     playback_manager = PlaybackManager(
         db_path=resolved_db,
         adapter=resolved_player,
+        cache_dir=resolved_cache,
     )
 
     @asynccontextmanager
@@ -151,6 +155,13 @@ def create_app(
         return ShutdownResponse(app_name=APP_NAME, status="shutting_down")
 
     app.include_router(build_libraries_router(resolved_db))
+    app.include_router(build_settings_router(resolved_db))
+    app.include_router(
+        build_system_router(
+            folder_picker=folder_picker,
+            loopback_hosts=_LOOPBACK_HOSTS,
+        )
+    )
     app.include_router(build_scan_router(resolved_db, scan_manager))
     app.include_router(build_previews_router(resolved_db, preview_queue))
     app.include_router(build_taxonomy_router(resolved_db))

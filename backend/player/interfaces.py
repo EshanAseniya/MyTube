@@ -7,6 +7,7 @@ from typing import Protocol
 
 ProgressCallback = Callable[[float, float | None, bool], None]
 ExitCallback = Callable[[float | None, float | None, bool], None]
+WindowSizeCallback = Callable[[int, int], None]
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,9 @@ class LaunchRequest:
     title: str
     start_position: float
     duration: float | None
+    window_geometry: str | None = None
+    autofit_larger: str | None = None
+    input_conf_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,7 @@ class PlayerAdapter(Protocol):
         *,
         on_progress: ProgressCallback,
         on_exit: ExitCallback,
+        on_window_size: WindowSizeCallback | None = None,
     ) -> PlayResult:
         ...
 

@@ -22,21 +22,48 @@
   --radius-pill: 999px;
 
   --card-min-width: 260px;
+  --grid-columns: 4;
   --header-height: 56px;
+  --sidebar-width: 236px;
+  --sidebar-collapsed-width: 58px;
   --drawer-width: 460px;
   --progress-bar-height: 4px;
+  --scrollbar-size: 8px;
+  --app-min-width: 760px;
+  --app-min-height: 480px;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background-color: var(--color-scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-thumb);
+  border-radius: var(--radius-pill);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-thumb-hover);
 }
 
 html,
 body,
 #root {
   margin: 0;
+  height: 100%;
   min-height: 100%;
   font-family: var(--font-sans);
   font-size: var(--text-base);

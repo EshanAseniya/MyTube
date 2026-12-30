@@ -1,0 +1,215 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  getSettings,
+  patchSettings,
+  resetSettings as apiResetSettings,
+} from "../api/settings";
+import { applyTheme, loadSavedTheme } from "../themes/registry";
+import type { AppSettings } from "../types/models";
+
+const GRID_COLUMNS_STORAGE_KEY = "mytube.gridColumns";
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "mytube.sidebarCollapsed";
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  "appearance.theme": "dark",
+  "appearance.grid_columns": 4,
+  "appearance.sidebar_collapsed": false,
+  "playback.default_click_action": "from_start",
+  "player.remember_window_size": true,
+  "player.window_width": 960,
+  "player.window_height": 540,
+  "player.double_click_pause": true,
+};
+
+function readInitialGridColumns(): number {
+  try {
+    const raw = window.localStorage.getItem(GRID_COLUMNS_STORAGE_KEY);
+    if (!raw) return DEFAULT_APP_SETTINGS["appearance.grid_columns"];
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) {
+      return DEFAULT_APP_SETTINGS["appearance.grid_columns"];
+    }
+    return Math.min(8, Math.max(2, parsed));
+  } catch {
+    return DEFAULT_APP_SETTINGS["appearance.grid_columns"];
+  }
+}
+
+function readInitialSidebarCollapsed(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return DEFAULT_APP_SETTINGS["appearance.sidebar_collapsed"];
+}
+
+function buildInitialSettings(): AppSettings {
+  return {
+    ...DEFAULT_APP_SETTINGS,
+    "appearance.theme": loadSavedTheme(),
+    "appearance.grid_columns": readInitialGridColumns(),
+    "appearance.sidebar_collapsed": readInitialSidebarCollapsed(),
+  };
+}
+
+interface SettingsContextValue {
+  settings: AppSettings;
+  defaults: AppSettings;
+  loaded: boolean;
+  saving: boolean;
+  error: string | null;
+  clearError: () => void;
+  updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
+  resetSettings: (keys?: (keyof AppSettings)[]) => Promise<void>;
+  refreshSettings: () => Promise<void>;
+}
+
+const SettingsContext = createContext<SettingsContextValue | null>(null);
+
+export function SettingsProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettings] = useState<AppSettings>(buildInitialSettings);
+  const [defaults, setDefaults] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyTheme(settings["appearance.theme"]);
+  }, [settings["appearance.theme"]]);
+
+  useEffect(() => {
+    const cols = settings["appearance.grid_columns"];
+    document.documentElement.style.setProperty("--grid-columns", String(cols));
+    try {
+      window.localStorage.setItem(GRID_COLUMNS_STORAGE_KEY, String(cols));
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [settings["appearance.grid_columns"]]);
+
+  useEffect(() => {
+    const collapsed = settings["appearance.sidebar_collapsed"];
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_COLLAPSED_STORAGE_KEY,
+        String(collapsed)
+      );
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [settings["appearance.sidebar_collapsed"]]);
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const response = await getSettings();
+      setSettings(response.settings);
+      setDefaults(response.defaults);
+      setError(null);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load settings"
+      );
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSettings();
+  }, [refreshSettings]);
+
+  const updateSettings = useCallback(
+    async (partial: Partial<AppSettings>) => {
+      let previous: AppSettings | null = null;
+      setSettings((prev) => {
+        previous = prev;
+        return { ...prev, ...partial };
+      });
+      setSaving(true);
+      setError(null);
+      try {
+        const response = await patchSettings(partial);
+        setSettings(response.settings);
+        setDefaults(response.defaults);
+      } catch (err: unknown) {
+        if (previous !== null) {
+          setSettings(previous);
+        }
+        setError(
+          err instanceof Error ? err.message : "Failed to save settings"
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    []
+  );
+
+  const resetSettings = useCallback(async (keys?: (keyof AppSettings)[]) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await apiResetSettings(keys);
+      setSettings(response.settings);
+      setDefaults(response.defaults);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Failed to reset settings"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  const value = useMemo<SettingsContextValue>(
+    () => ({
+      settings,
+      defaults,
+      loaded,
+      saving,
+      error,
+      clearError,
+      updateSettings,
+      resetSettings,
+      refreshSettings,
+    }),
+    [
+      settings,
+      defaults,
+      loaded,
+      saving,
+      error,
+      clearError,
+      updateSettings,
+      resetSettings,
+      refreshSettings,
+    ]
+  );
+
+  return (
+    <SettingsContext.Provider value={value}>
+      {children}
+    </SettingsContext.Provider>
+  );
+}
+
+export function useSettings(): SettingsContextValue {
+  const ctx = useContext(SettingsContext);
+  if (!ctx) {
+    throw new Error("useSettings must be used within a SettingsProvider");
+  }
+  return ctx;
+}

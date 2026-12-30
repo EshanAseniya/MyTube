@@ -1,8 +1,8 @@
 # STATUS.md — MyTube
 
 ## Current Progress
-- **Completed Layer:** Layer 7 — Desktop Launcher, Shortcut Script & Final Polish (**Project Complete**)
-- **Next Layer:** None (all planned layers 0–7 implemented and verified)
+- **Completed Layer:** Layer 8 — UX Polish, Left Sidebar, Native Folder Picker & `mpv` Ergonomics
+- **Next Layer:** None (all planned layers 0–8 implemented and verified)
 
 ## Portable Binary Status
 - `./bin/ffmpeg.exe`: present (110.6 MB) — detected by `/api/health`, live thumbnail smoke test **passed** (Layer 2), live 5-frame candidate extraction & thumbnail override smoke test **passed** (Layer 3), live stitched & short-clip WebM hover preview smoke test **passed** (Layer 5)
@@ -11,13 +11,22 @@
 - **Pending live smoke tests:** none (all portable binaries verified).
 
 ## Verification Commands & Results
-- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **56 passed**, 0 skipped, 1 non-blocking warning (Layers 0–6 plus Layer 7 shutdown endpoint/loopback guard, favicon serving, launcher reuse/conflict/browser fallback, and PowerShell script syntax/WhatIf checks)
+- Backend unit + live tests: `.\.venv\Scripts\python.exe -m pytest -v backend\tests` → **62 passed**, 0 skipped, 2 non-blocking deprecation warnings (Layers 0–8 including folder picker endpoint mocks, schema v3→v4 `app_settings` migration, settings API CRUD/validation/reset, `mpv` `--geometry`/`--autofit-larger`/`--input-conf` flags, IPC window dimension parsing, and global window size persistence)
 - Live launcher smoke test: `scripts/launcher.py --port 18765 --no-browser` → **started**, second run → **reused**, `GET /`, `/api/health`, `/favicon.ico`, `/favicon.svg` → **200 OK**, `scripts/stop_mytube.ps1 -Port 18765` → **stopped cleanly** (`status=down`, zero hanging pipes)
 - Frontend typecheck + build: `npm --prefix frontend run build` → passed (`tsc --noEmit && vite build`)
 - Hardcoded theme token check outside `frontend/src/themes/` → 0 hardcoded hex, `rgb`/`rgba`, `hsl`/`hsla`, raw `border-radius`, or raw `box-shadow` values
 - SQL isolation check outside `backend/db/` and `backend/tests/` → 0 matches
 - Frontend `fetch()` isolation check outside `frontend/src/api/client.ts` → 0 matches
 - Git tracked-file audit → 0 binaries, `.db`, `.cache/`, `.venv/`, or `node_modules/` files tracked
+
+## Layer 8 Notes
+- **Native Windows folder picker:** Added `backend/system_dialogs.py` (isolated subprocess `tkinter.filedialog.askdirectory` with PowerShell `FolderBrowserDialog` fallback, DPI-aware, topmost, mutex-guarded) and loopback-only `POST /api/system/pick-folder` in `backend/api/routes_system.py`. Wired **Browse…** next to the folder input in `LibraryModal.tsx`, with clear inline validation when clicking **Add** on an empty input.
+- **Extensible settings architecture:** Bumped `SCHEMA_VERSION = 4` in `backend/db/schema.py` adding `app_settings(key, value_json, updated_at)`. Added `backend/db/settings_repo.py` with a central typed `SETTINGS_REGISTRY` (`appearance.*`, `playback.default_click_action`, `player.*`), atomic validation, and reset support; exposed via `GET /api/settings`, `PATCH /api/settings`, and `POST /api/settings/reset` in `backend/api/routes_settings.py`. On the frontend, added `src/api/settings.ts`, `src/hooks/useSettings.tsx`, modular `src/components/settings/` section registry (`General`, `Appearance`, `Playback`, `Player (mpv)`), and `src/pages/SettingsPage.tsx`.
+- **Left sidebar, docked panels & slim scrollbars:** Added collapsible `Sidebar.tsx` (Libraries home, quick-switch Libraries list with active highlight & counts, History toggle, Settings, Theme toggle, Quit) with `--app-min-width: 760px` / `--app-min-height: 480px` shell bounds. Removed dark backdrop overlays from `VideoDetailDrawer` and `HistoryDrawer` so both dock cleanly beside the grid. Fixed detail thumbnail collapse on smaller windows with `flex: 0 0 auto; flex-shrink: 0; aspect-ratio: 16 / 9; min-height: 160px;` and `.detail-drawer__content > * { flex-shrink: 0; }`. Added semantic scrollbar tokens and global thin scrollbar styling in `themes/tokens.css`, `dark.css`, and `light.css`.
+- **Smooth grid columns slider:** Replaced `minmax(--card-min-width)` snapping with explicit `--grid-columns` (`2`–`8`, persisted in both `localStorage` and `app_settings`) using `repeat(var(--grid-columns, 4), minmax(0, 1fr))` in `GridSizeSlider.tsx` and `LibraryView.css`.
+- **VideoCard UX & pill order:** Removed `title={video.file_path}` tooltip and centered play overlay buttons so WebM hover previews are unobstructed. Clicking a card launches `mpv` directly using the persisted `playback.default_click_action` setting (`from_start` default, or `resume`). Added horizontal `⋯` menu (`Details & Edit`, `Play from start`, `Resume`, `Select`) with `overflow: visible` card container and elevated z-index when open. Reordered taxonomy pills to **Channel → People → Category → Tags** on both `VideoCard` and `VideoDetailDrawer`.
+- **`mpv` ergonomics:** Extended `backend/player/interfaces.py`, `mpv_adapter.py`, and `manager.py` to observe `osd-width`/`osd-height`/`fullscreen`/`window-maximized`/`window-minimized` via IPC, persist global window size (ignoring fullscreen/maximized/minimized states), pass `--geometry=WxH` and `--autofit-larger=85%x85%` on launch, and generate a managed `.cache/mpv/input.conf` enabling `MBTN_LEFT_DBL cycle pause` and mouse wheel volume controls when enabled. Documented optional **ModernZ** / **uosc** OSC setup in `README.md`.
+- `backend/tests/test_layer8_ux_settings_mpv.py` adds 6 tests covering folder picker endpoint mocks/loopback guard, v3→v4 migration, settings CRUD/validation/reset, `mpv` command flags, IPC dimension parsing, and `PlaybackManager` global window size / `input.conf` persistence.
 
 ## Layer 7 Notes
 - `backend/app.py` and `backend/server.py` add a loopback-only `POST /api/shutdown` endpoint (using FastAPI `BackgroundTasks` to flush the response before setting `uvicorn.Server.should_exit = True`, triggering clean `lifespan` shutdown for both `preview_queue` and `playback_manager`) and safe `pythonw.exe` stdio handling.

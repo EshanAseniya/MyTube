@@ -22,7 +22,7 @@
 }
 
 .grid-slider__value {
-  min-width: 40px;
+  min-width: 18px;
   text-align: right;
   font-family: var(--font-mono);
   color: var(--color-text-muted);

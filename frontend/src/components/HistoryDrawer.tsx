@@ -139,22 +139,11 @@ export function HistoryDrawer({
   }
 
   return (
-    <div
-      className="drawer-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <aside
+      className="history-drawer"
+      aria-label="View history"
     >
-      <aside
-        className="history-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="View history"
-      >
-        <div className="history-drawer__header">
+      <div className="history-drawer__header">
           <div className="history-drawer__heading-wrap">
             <h2 className="history-drawer__heading">View History</h2>
             <span className="history-drawer__subtitle">{libraryName}</span>
@@ -299,7 +288,6 @@ export function HistoryDrawer({
             </ul>
           )}
         </div>
-      </aside>
-    </div>
+    </aside>
   );
 }

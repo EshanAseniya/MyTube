@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { VideoItem } from "../types/models";
+import type { DefaultClickAction, VideoItem } from "../types/models";
 import "./VideoCard.css";
 
 const HOVER_PREVIEW_DELAY_MS = 300;
@@ -10,6 +10,7 @@ interface VideoCardProps {
   activePersonIds: number[];
   activeChannelId: number | null;
   activeCategoryId: number | null;
+  defaultClickAction?: DefaultClickAction;
   selectionMode?: boolean;
   isSelected?: boolean;
   playingVideoId?: number | null;
@@ -56,6 +57,7 @@ export function VideoCard({
   activePersonIds,
   activeChannelId,
   activeCategoryId,
+  defaultClickAction = "from_start",
   selectionMode = false,
   isSelected = false,
   playingVideoId = null,
@@ -71,8 +73,10 @@ export function VideoCard({
   const [previewActive, setPreviewActive] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
 
   const canPreview =
     Boolean(video.preview_url) &&
@@ -115,6 +119,29 @@ export function VideoCard({
     };
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        menuWrapRef.current &&
+        !menuWrapRef.current.contains(event.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
+
   function handleMouseEnter() {
     if (!canPreview) return;
     if (hoverTimerRef.current !== null) {
@@ -149,38 +176,37 @@ export function VideoCard({
         ? Math.min(100, Math.max(2, (video.resume_position / video.duration) * 100))
         : 0;
   const isLaunching = playingVideoId === video.id;
-  const showPlayControls = Boolean(onPlay) && !selectionMode && !video.is_missing;
   const resolutionLabel =
     video.width && video.height ? `${video.width}x${video.height}` : null;
-  const hasPills =
-    Boolean(video.channel_id && video.channel_name) ||
-    Boolean(video.category_id && video.category_name) ||
-    video.tags.length > 0 ||
-    video.people.length > 0;
+  const hasChannel = Boolean(video.channel_id !== null && video.channel_name);
+  const hasPeople = video.people.length > 0;
+  const hasCategory = Boolean(
+    video.category_id !== null && video.category_name
+  );
+  const hasTags = video.tags.length > 0;
+  const hasPills = hasChannel || hasPeople || hasCategory || hasTags;
 
-  function handleCardClick(event: React.MouseEvent<HTMLElement>) {
-    if (
-      onToggleSelect &&
-      (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)
-    ) {
-      event.preventDefault();
-      onToggleSelect(video.id, event.shiftKey);
+  function triggerDefaultAction(shiftKey: boolean, ctrlOrMeta: boolean) {
+    if (onToggleSelect && (selectionMode || ctrlOrMeta || shiftKey)) {
+      onToggleSelect(video.id, shiftKey);
       return;
     }
-    onOpenDetail(video);
+    if (video.is_missing || !onPlay) {
+      onOpenDetail(video);
+      return;
+    }
+    onPlay(video, defaultClickAction === "from_start");
+  }
+
+  function handleCardClick(event: React.MouseEvent<HTMLElement>) {
+    triggerDefaultAction(event.shiftKey, event.ctrlKey || event.metaKey);
   }
 
   function handleCardKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      if (
-        onToggleSelect &&
-        (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)
-      ) {
-        onToggleSelect(video.id, event.shiftKey);
-      } else {
-        onOpenDetail(video);
-      }
+      triggerDefaultAction(event.shiftKey, event.ctrlKey || event.metaKey);
     }
   }
 
@@ -206,6 +232,7 @@ export function VideoCard({
     video.is_missing ? "video-card--missing" : "",
     selectionMode ? "video-card--selectable" : "",
     isSelected ? "video-card--selected" : "",
+    menuOpen ? "video-card--menu-open" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -213,7 +240,6 @@ export function VideoCard({
   return (
     <article
       className={cardClass}
-      title={video.file_path}
       onClick={handleCardClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -277,6 +303,11 @@ export function VideoCard({
             Missing
           </span>
         )}
+        {!video.is_missing && isLaunching && (
+          <span className="video-card__badge video-card__badge--launching">
+            Opening…
+          </span>
+        )}
         {video.watch_status !== "unwatched" && (
           <span className="video-card__badge video-card__badge--status">
             {video.watch_status === "watched" ? "Watched" : "In Progress"}
@@ -284,45 +315,6 @@ export function VideoCard({
         )}
         {durationLabel && (
           <span className="video-card__badge">{durationLabel}</span>
-        )}
-        {showPlayControls && (
-          <div className="video-card__play-overlay">
-            <button
-              type="button"
-              className="video-card__play-btn"
-              disabled={isLaunching}
-              onClick={(event) => {
-                event.stopPropagation();
-                onPlay?.(video, false);
-              }}
-              aria-label={
-                hasSavedProgress && resumeLabel
-                  ? `Resume ${video.title} at ${resumeLabel}`
-                  : `Play ${video.title}`
-              }
-            >
-              {isLaunching
-                ? "Opening..."
-                : hasSavedProgress && resumeLabel
-                  ? `▶ Resume ${resumeLabel}`
-                  : "▶ Play"}
-            </button>
-            {hasSavedProgress && (
-              <button
-                type="button"
-                className="video-card__play-btn video-card__play-btn--secondary"
-                disabled={isLaunching}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onPlay?.(video, true);
-                }}
-                aria-label={`Play ${video.title} from start`}
-                title="Play from start"
-              >
-                ↺ From start
-              </button>
-            )}
-          </div>
         )}
         {progressPercent > 0 && (
           <div
@@ -342,66 +334,155 @@ export function VideoCard({
       </div>
 
       <div className="video-card__body">
-        <h3 className="video-card__title">{video.title}</h3>
+        <div className="video-card__title-row">
+          <h3 className="video-card__title">{video.title}</h3>
+          <div className="video-card__menu-wrap" ref={menuWrapRef}>
+            <button
+              type="button"
+              className="video-card__menu-btn"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={`Actions for ${video.title}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                setMenuOpen((prev) => !prev);
+              }}
+            >
+              ⋯
+            </button>
+            {menuOpen && (
+              <div
+                className="video-card__menu"
+                role="menu"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="video-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenDetail(video);
+                  }}
+                >
+                  Details &amp; Edit
+                </button>
+                {onPlay && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="video-card__menu-item"
+                    disabled={video.is_missing || isLaunching}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPlay(video, true);
+                    }}
+                  >
+                    Play from start
+                  </button>
+                )}
+                {onPlay && hasSavedProgress && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="video-card__menu-item"
+                    disabled={video.is_missing || isLaunching}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPlay(video, false);
+                    }}
+                  >
+                    {resumeLabel ? `Resume (${resumeLabel})` : "Resume"}
+                  </button>
+                )}
+                {onToggleSelect && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="video-card__menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onToggleSelect(video.id, false);
+                    }}
+                  >
+                    {isSelected ? "Deselect" : "Select"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
         <div className="video-card__meta">
           {resolutionLabel && <span>{resolutionLabel}</span>}
           {video.video_codec && <span>{video.video_codec.toUpperCase()}</span>}
           <span>{formatFileSize(video.file_size)}</span>
         </div>
+
         {hasPills && (
-          <div className="video-card__pills">
-            {video.channel_id !== null && video.channel_name && (
-              <button
-                type="button"
-                className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
-                onClick={(event) =>
-                  handlePillClick(event, () => onFilterChannel(video.channel_id!))
-                }
-                title={`Filter by channel: ${video.channel_name}`}
-              >
-                {video.channel_name}
-              </button>
+          <div className="video-card__pill-groups">
+            {hasChannel && (
+              <div className="video-card__pill-row">
+                <button
+                  type="button"
+                  className={`video-pill video-pill--channel${activeChannelId === video.channel_id ? " video-pill--active" : ""}`}
+                  onClick={(event) =>
+                    handlePillClick(event, () =>
+                      onFilterChannel(video.channel_id!)
+                    )
+                  }
+                >
+                  {video.channel_name}
+                </button>
+              </div>
             )}
-            {video.category_id !== null && video.category_name && (
-              <button
-                type="button"
-                className={`video-pill video-pill--category${activeCategoryId === video.category_id ? " video-pill--active" : ""}`}
-                onClick={(event) =>
-                  handlePillClick(event, () =>
-                    onFilterCategory(video.category_id!)
-                  )
-                }
-                title={`Filter by category: ${video.category_name}`}
-              >
-                {video.category_name}
-              </button>
+            {hasPeople && (
+              <div className="video-card__pill-row">
+                {video.people.map((person) => (
+                  <button
+                    key={`p-${person.id}`}
+                    type="button"
+                    className={`video-pill video-pill--person${activePersonIds.includes(person.id) ? " video-pill--active" : ""}`}
+                    onClick={(event) =>
+                      handlePillClick(event, () => onFilterPerson(person.id))
+                    }
+                  >
+                    @{person.name}
+                  </button>
+                ))}
+              </div>
             )}
-            {video.tags.map((tag) => (
-              <button
-                key={`t-${tag.id}`}
-                type="button"
-                className={`video-pill video-pill--tag${activeTagIds.includes(tag.id) ? " video-pill--active" : ""}`}
-                onClick={(event) =>
-                  handlePillClick(event, () => onFilterTag(tag.id))
-                }
-                title={`Filter by tag: ${tag.name}`}
-              >
-                #{tag.name}
-              </button>
-            ))}
-            {video.people.map((person) => (
-              <button
-                key={`p-${person.id}`}
-                type="button"
-                className={`video-pill video-pill--person${activePersonIds.includes(person.id) ? " video-pill--active" : ""}`}
-                onClick={(event) =>
-                  handlePillClick(event, () => onFilterPerson(person.id))
-                }
-                title={`Filter by person: ${person.name}`}
-              >
-                @{person.name}
-              </button>
-            ))}
+            {hasCategory && (
+              <div className="video-card__pill-row">
+                <button
+                  type="button"
+                  className={`video-pill video-pill--category${activeCategoryId === video.category_id ? " video-pill--active" : ""}`}
+                  onClick={(event) =>
+                    handlePillClick(event, () =>
+                      onFilterCategory(video.category_id!)
+                    )
+                  }
+                >
+                  {video.category_name}
+                </button>
+              </div>
+            )}
+            {hasTags && (
+              <div className="video-card__pill-row">
+                {video.tags.map((tag) => (
+                  <button
+                    key={`t-${tag.id}`}
+                    type="button"
+                    className={`video-pill video-pill--tag${activeTagIds.includes(tag.id) ? " video-pill--active" : ""}`}
+                    onClick={(event) =>
+                      handlePillClick(event, () => onFilterTag(tag.id))
+                    }
+                  >
+                    #{tag.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

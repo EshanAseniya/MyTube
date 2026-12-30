@@ -21,6 +21,7 @@ import { PreviewQueueBar } from "../components/PreviewQueueBar";
 import { ScanStatusBar } from "../components/ScanStatusBar";
 import { VideoCard } from "../components/VideoCard";
 import { VideoDetailDrawer } from "../components/VideoDetailDrawer";
+import { useSettings } from "../hooks/useSettings";
 import type {
   Library,
   LibraryTaxonomy,
@@ -34,7 +35,8 @@ import "./LibraryView.css";
 
 interface LibraryViewProps {
   library: Library;
-  onBack: () => void;
+  historyOpen: boolean;
+  onHistoryOpenChange: (open: boolean) => void;
   onEdit: (library: Library) => void;
   onVideosChanged?: () => void;
 }
@@ -66,10 +68,12 @@ const DEFAULT_FILTERS: VideoFilterState = {
 
 export function LibraryView({
   library,
-  onBack,
+  historyOpen,
+  onHistoryOpenChange,
   onEdit,
   onVideosChanged,
 }: LibraryViewProps) {
+  const { settings } = useSettings();
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [taxonomy, setTaxonomy] = useState<LibraryTaxonomy>(EMPTY_TAXONOMY);
   const [filters, setFilters] = useState<VideoFilterState>(DEFAULT_FILTERS);
@@ -77,7 +81,6 @@ export function LibraryView({
   const [selectedVideoId, setSelectedVideoId] = useState<number | null>(null);
   const [selectedVideoFallback, setSelectedVideoFallback] =
     useState<VideoItem | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
   const [activeSessions, setActiveSessions] = useState<PlaybackSession[]>([]);
   const [playingVideoId, setPlayingVideoId] = useState<number | null>(null);
@@ -109,7 +112,7 @@ export function LibraryView({
     setDebouncedQuery("");
     setSelectedVideoId(null);
     setSelectedVideoFallback(null);
-    setHistoryOpen(false);
+    onHistoryOpenChange(false);
     setHistoryRefreshToken(0);
     setActiveSessions([]);
     setPlayingVideoId(null);
@@ -550,8 +553,15 @@ export function LibraryView({
     await handlePlayVideoById(video.id, fromStart);
   }
 
+  useEffect(() => {
+    if (historyOpen) {
+      setSelectedVideoId(null);
+      setSelectedVideoFallback(null);
+    }
+  }, [historyOpen]);
+
   async function handleOpenVideoDetailById(videoId: number) {
-    setHistoryOpen(false);
+    onHistoryOpenChange(false);
     const inGrid = videos.find((item) => item.id === videoId);
     if (inGrid) {
       setSelectedVideoFallback(null);
@@ -590,53 +600,38 @@ export function LibraryView({
           : null));
 
   return (
-    <section className="library-view">
-      <div className="library-view__header">
-        <div className="library-view__heading">
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={onBack}
-          >
-            ← Libraries
-          </button>
-          <h2 className="library-view__title">{library.name}</h2>
-          <span className="library-view__count">
-            {videos.length} video{videos.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        <div className="library-view__header-actions">
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={() => {
-              setSelectedVideoId(null);
-              setHistoryOpen(true);
-            }}
-          >
-            History
-          </button>
-          <button
-            type="button"
-            className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
-            onClick={() =>
-              selectionMode
-                ? handleExitSelectionMode()
-                : handleEnterSelectionMode()
-            }
-            disabled={videos.length === 0 && !selectionMode}
-          >
-            {selectionMode ? "Done Selecting" : "Select"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={() => onEdit(library)}
-          >
-            Edit Library
-          </button>
-        </div>
-      </div>
+    <div className="library-workspace">
+      <section className="library-workspace__main">
+        <div className="library-view">
+          <div className="library-view__header">
+            <div className="library-view__heading">
+              <h2 className="library-view__title">{library.name}</h2>
+              <span className="library-view__count">
+                {videos.length} video{videos.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="library-view__header-actions">
+              <button
+                type="button"
+                className={`btn btn--sm ${selectionMode ? "btn--primary" : "btn--secondary"}`}
+                onClick={() =>
+                  selectionMode
+                    ? handleExitSelectionMode()
+                    : handleEnterSelectionMode()
+                }
+                disabled={videos.length === 0 && !selectionMode}
+              >
+                {selectionMode ? "Done Selecting" : "Select"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => onEdit(library)}
+              >
+                Edit Library
+              </button>
+            </div>
+          </div>
 
       <div className="library-view__meta">
         <span className="library-view__label">Root folders:</span>
@@ -782,12 +777,14 @@ export function LibraryView({
               activePersonIds={filters.personIds}
               activeChannelId={filters.channelId}
               activeCategoryId={filters.categoryId}
+              defaultClickAction={settings["playback.default_click_action"]}
               selectionMode={selectionMode}
               isSelected={selectedIdSet.has(video.id)}
               playingVideoId={playingVideoId}
               onPlay={(item, fromStart) => void handlePlayVideo(item, fromStart)}
               onToggleSelect={handleToggleSelect}
               onOpenDetail={(item) => {
+                onHistoryOpenChange(false);
                 setSelectedVideoFallback(null);
                 setSelectedVideoId(item.id);
               }}
@@ -799,6 +796,8 @@ export function LibraryView({
           ))}
         </div>
       )}
+        </div>
+      </section>
 
       {selectedVideo && (
         <VideoDetailDrawer
@@ -820,18 +819,18 @@ export function LibraryView({
         />
       )}
 
-      {historyOpen && (
+      {!selectedVideo && historyOpen && (
         <HistoryDrawer
           libraryId={library.id}
           libraryName={library.name}
           refreshToken={historyRefreshToken}
-          onClose={() => setHistoryOpen(false)}
+          onClose={() => onHistoryOpenChange(false)}
           onPlayVideoId={(videoId, fromStart) =>
             void handlePlayVideoById(videoId, fromStart)
           }
           onOpenVideoDetail={(videoId) => void handleOpenVideoDetailById(videoId)}
         />
       )}
-    </section>
+    </div>
   );
 }

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 
+from backend.config import CACHE_DIR
 from backend.db.history_repo import (
     compute_start_position,
     delete_view_history_entry,
     start_playback_history,
     update_playback_progress,
 )
+from backend.db.settings_repo import get_all_settings, get_setting, update_settings
 from backend.db.videos_repo import get_video
 from backend.player.interfaces import (
     LaunchRequest,
@@ -17,15 +20,43 @@ from backend.player.interfaces import (
     PlayResult,
 )
 
+DEFAULT_MPV_INPUT_CONF = (
+    "# MyTube managed mpv bindings (generated automatically when double-click pause is enabled)\n"
+    "MBTN_LEFT_DBL cycle pause\n"
+    "WHEEL_UP add volume 5\n"
+    "WHEEL_DOWN add volume -5\n"
+)
+
 
 def make_mpv_pipe_name(session_id: str) -> str:
     return rf"\\.\pipe\mytube-mpv-{session_id}"
 
 
+def ensure_managed_input_conf(cache_dir: Path) -> Path:
+    mpv_dir = cache_dir / "mpv"
+    mpv_dir.mkdir(parents=True, exist_ok=True)
+    target = mpv_dir / "input.conf"
+    try:
+        if target.is_file() and target.read_text(encoding="utf-8") == DEFAULT_MPV_INPUT_CONF:
+            return target
+    except OSError:
+        pass
+    tmp = mpv_dir / f"input.{uuid.uuid4().hex}.tmp"
+    tmp.write_text(DEFAULT_MPV_INPUT_CONF, encoding="utf-8")
+    os.replace(tmp, target)
+    return target
+
+
 class PlaybackManager:
-    def __init__(self, db_path: Path, adapter: PlayerAdapter) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        adapter: PlayerAdapter,
+        cache_dir: Path | None = None,
+    ) -> None:
         self._db_path = db_path
         self._adapter = adapter
+        self._cache_dir = cache_dir if cache_dir is not None else CACHE_DIR
 
     def play_video(
         self,
@@ -58,6 +89,18 @@ class PlaybackManager:
                 error_message=avail_msg or "mpv binary not found.",
             )
 
+        settings = get_all_settings(self._db_path)
+        window_width = int(settings["player.window_width"])
+        window_height = int(settings["player.window_height"])
+        window_geometry = f"{window_width}x{window_height}"
+        autofit_larger = "85%x85%"
+        input_conf_path: Path | None = None
+        if settings["player.double_click_pause"]:
+            try:
+                input_conf_path = ensure_managed_input_conf(self._cache_dir)
+            except OSError:
+                input_conf_path = None
+
         start_pos = compute_start_position(
             video.resume_position,
             video.duration,
@@ -84,6 +127,9 @@ class PlaybackManager:
             title=video.title,
             start_position=start_pos,
             duration=video.duration,
+            window_geometry=window_geometry,
+            autofit_larger=autofit_larger,
+            input_conf_path=input_conf_path,
         )
 
         def _on_progress(
@@ -124,10 +170,25 @@ class PlaybackManager:
             except Exception:
                 pass
 
+        def _on_window_size(width: int, height: int) -> None:
+            try:
+                if not get_setting(self._db_path, "player.remember_window_size"):
+                    return
+                update_settings(
+                    self._db_path,
+                    {
+                        "player.window_width": int(width),
+                        "player.window_height": int(height),
+                    },
+                )
+            except Exception:
+                pass
+
         result = self._adapter.launch(
             request,
             on_progress=_on_progress,
             on_exit=_on_exit,
+            on_window_size=_on_window_size,
         )
         if not result.ok:
             try:
