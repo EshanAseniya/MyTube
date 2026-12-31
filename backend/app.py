@@ -37,6 +37,7 @@ from backend.media.scanner import ScanManager
 from backend.player.interfaces import PlayerAdapter
 from backend.player.manager import PlaybackManager
 from backend.player.mpv_adapter import MpvPlayerAdapter
+from backend.windows_startup import set_windows_startup_enabled
 
 
 class BinaryStatusModel(BaseModel):
@@ -76,6 +77,7 @@ def create_app(
     media_processor: MediaProcessor | None = None,
     player_adapter: PlayerAdapter | None = None,
     folder_picker: FolderPickerFn | None = None,
+    startup_sync_fn: Callable[[bool], None] | None = None,
     shutdown_callback: Callable[[], None] | None = None,
     restart_callback: Callable[[], None] | None = None,
 ) -> FastAPI:
@@ -209,6 +211,11 @@ def create_app(
             loopback_hosts=_LOOPBACK_HOSTS,
             encoder_status_provider=(
                 encoder_status_provider if callable(encoder_status_provider) else None
+            ),
+            startup_sync_fn=(
+                startup_sync_fn
+                if startup_sync_fn is not None
+                else set_windows_startup_enabled
             ),
         )
     )

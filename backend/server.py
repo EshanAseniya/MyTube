@@ -89,23 +89,23 @@ def main(argv: list[str] | None = None) -> int:
             no_browser=True,
         )
 
-    app = create_app(
-        shutdown_callback=request_shutdown,
-        restart_callback=request_restart,
-    )
-    config = uvicorn.Config(
-        app,
-        host=args.host,
-        port=args.port,
-        log_level="info",
-        use_colors=False,
-        log_config=build_log_config(),
-        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS,
-    )
-    server = uvicorn.Server(config)
-    server_holder.append(server)
     _write_pid_file(SERVER_PID_FILE, pid)
     try:
+        app = create_app(
+            shutdown_callback=request_shutdown,
+            restart_callback=request_restart,
+        )
+        config = uvicorn.Config(
+            app,
+            host=args.host,
+            port=args.port,
+            log_level="info",
+            use_colors=False,
+            log_config=build_log_config(),
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS,
+        )
+        server = uvicorn.Server(config)
+        server_holder.append(server)
         server.run()
     finally:
         _remove_pid_file(SERVER_PID_FILE, pid)

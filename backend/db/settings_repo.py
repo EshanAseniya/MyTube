@@ -86,6 +86,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         max_value=MAX_APP_WINDOW_HEIGHT,
         description="Saved app window height in CSS pixels.",
     ),
+    "app.start_on_login": SettingSpec(
+        key="app.start_on_login",
+        default=False,
+        value_type="bool",
+        description="Start the MyTube background server quietly on Windows sign-in.",
+    ),
     "playback.default_click_action": SettingSpec(
         key="playback.default_click_action",
         default="from_start",

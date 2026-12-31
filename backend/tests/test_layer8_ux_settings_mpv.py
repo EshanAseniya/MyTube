@@ -215,6 +215,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_get.json()["settings"]["app.remember_window_size"] is True
         assert r_get.json()["settings"]["app.window_width"] == 1280
         assert r_get.json()["settings"]["app.window_height"] == 800
+        assert r_get.json()["settings"]["app.start_on_login"] is False
         assert r_get.json()["settings"]["media.hardware_accel"] == "auto"
         assert r_get.json()["settings"]["media.preview_quality"] == "high"
 
@@ -265,6 +266,8 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
             {"appearance.font_scale": 135},
             {"appearance.font_scale": "110"},
             {"app.remember_window_size": "yes"},
+            {"app.start_on_login": "yes"},
+            {"app.start_on_login": 1},
             {"app.window_width": True},
             {"app.window_width": 500},
             {"app.window_width": 9000},
@@ -488,3 +491,119 @@ def test_playback_manager_persists_global_window_size_and_input_conf(
     cb3(1920, 1080)
     assert get_setting(db_path, "player.window_width") == 1366
     assert get_setting(db_path, "player.window_height") == 768
+
+
+def test_windows_startup_setting_mocked_sync_error_and_reset(tmp_path: Path) -> None:
+    from backend.windows_startup import WindowsStartupError
+
+    sync_calls: list[bool] = []
+    should_fail = False
+
+    def _mock_sync(enabled: bool) -> None:
+        if should_fail:
+            raise WindowsStartupError("Simulated registry access error")
+        sync_calls.append(enabled)
+
+    db_path = tmp_path / "startup_settings.db"
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=tmp_path / "cache",
+        db_path=db_path,
+        startup_sync_fn=_mock_sync,
+    )
+
+    with TestClient(app) as client:
+        # Default is False, and resetting while False does not touch the OS.
+        assert client.get("/api/settings").json()["settings"]["app.start_on_login"] is False
+        assert client.post("/api/settings/reset", json={}).status_code == 200
+        assert sync_calls == []
+
+        # Invalid value fails validation (422) before calling OS sync.
+        r_bad = client.patch("/api/settings", json={"settings": {"app.start_on_login": "true"}})
+        assert r_bad.status_code == 422
+        assert sync_calls == []
+
+        # Enabling calls startup_sync_fn(True) and persists True.
+        r_on = client.patch("/api/settings", json={"settings": {"app.start_on_login": True}})
+        assert r_on.status_code == 200
+        assert r_on.json()["settings"]["app.start_on_login"] is True
+        assert sync_calls == [True]
+
+        # OS failure returns 503 and does not overwrite persisted setting.
+        should_fail = True
+        r_fail = client.patch("/api/settings", json={"settings": {"app.start_on_login": False}})
+        assert r_fail.status_code == 503
+        assert get_setting(db_path, "app.start_on_login") is True
+        should_fail = False
+
+        # Resetting while enabled calls startup_sync_fn(False) and restores default False.
+        r_reset = client.post("/api/settings/reset", json={"keys": ["app.start_on_login"]})
+        assert r_reset.status_code == 200
+        assert r_reset.json()["settings"]["app.start_on_login"] is False
+        assert sync_calls == [True, False]
+
+
+def test_windows_startup_helper_builds_command_and_uses_mocked_winreg(
+    tmp_path: Path,
+) -> None:
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from backend import windows_startup
+
+    pyw = tmp_path / ".venv" / "Scripts" / "pythonw.exe"
+    pyw.parent.mkdir(parents=True)
+    pyw.write_bytes(b"stub")
+    launcher_pyw = tmp_path / "scripts" / "launch.pyw"
+    launcher_pyw.parent.mkdir(parents=True)
+    launcher_pyw.write_text("# stub\n", encoding="utf-8")
+
+    cmd = windows_startup.build_startup_command(tmp_path)
+    assert cmd == f'"{pyw}" "{launcher_pyw}" --no-browser'
+
+    store: dict[str, tuple[int, str]] = {}
+
+    class _FakeKey:
+        def __enter__(self) -> _FakeKey:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    def _open_key(root: object, path: str, reserved: int, access: int) -> _FakeKey:
+        assert root == "HKCU"
+        assert path == windows_startup.STARTUP_RUN_KEY_PATH
+        assert reserved == 0
+        assert access == 2
+        return _FakeKey()
+
+    def _set_value_ex(_key: object, name: str, _res: int, reg_type: int, value: str) -> None:
+        store[name] = (reg_type, value)
+
+    def _delete_value(_key: object, name: str) -> None:
+        if name not in store:
+            raise FileNotFoundError(name)
+        del store[name]
+
+    fake_winreg = SimpleNamespace(
+        HKEY_CURRENT_USER="HKCU",
+        KEY_SET_VALUE=2,
+        REG_SZ=1,
+        OpenKey=_open_key,
+        SetValueEx=_set_value_ex,
+        DeleteValue=_delete_value,
+    )
+
+    with (
+        patch.object(windows_startup.os, "name", "nt"),
+        patch.dict(sys.modules, {"winreg": fake_winreg}),
+    ):
+        windows_startup.set_windows_startup_enabled(True, root_dir=tmp_path)
+        assert store[windows_startup.STARTUP_VALUE_NAME] == (1, cmd)
+
+        windows_startup.set_windows_startup_enabled(False, root_dir=tmp_path)
+        assert windows_startup.STARTUP_VALUE_NAME not in store
+
+        # Idempotent disable when already absent.
+        windows_startup.set_windows_startup_enabled(False, root_dir=tmp_path)

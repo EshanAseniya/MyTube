@@ -29,6 +29,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   "app.remember_window_size": true,
   "app.window_width": 1280,
   "app.window_height": 800,
+  "app.start_on_login": false,
   "playback.default_click_action": "from_start",
   "player.remember_window_size": true,
   "player.window_width": 960,

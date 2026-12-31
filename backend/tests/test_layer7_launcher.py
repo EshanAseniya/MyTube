@@ -652,3 +652,200 @@ def test_server_log_config_includes_timestamps() -> None:
         r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} INFO:\s+127\.0\.0\.1:50000 - "GET /api/health HTTP/1\.1" 200 OK$',
         access_line,
     ), access_line
+
+
+def test_check_health_distinguishes_starting_vs_confirmed_conflict() -> None:
+    import urllib.error
+
+    with (
+        patch("urllib.request.urlopen", side_effect=TimeoutError("slow boot")),
+        patch.object(launcher, "_is_port_open", return_value=True),
+    ):
+        assert launcher.check_health("127.0.0.1", 8765) == ("starting", None)
+
+    with (
+        patch("urllib.request.urlopen", side_effect=TimeoutError("refused")),
+        patch.object(launcher, "_is_port_open", return_value=False),
+    ):
+        assert launcher.check_health("127.0.0.1", 8765) == ("down", None)
+
+    http_err = urllib.error.HTTPError(
+        "http://127.0.0.1:8765/api/health",
+        404,
+        "Not Found",
+        hdrs=None,  # type: ignore[arg-type]
+        fp=None,
+    )
+    with patch("urllib.request.urlopen", side_effect=http_err):
+        assert launcher.check_health("127.0.0.1", 8765) == ("port_conflict", None)
+
+    class _ForeignResp:
+        status = 200
+
+        def __enter__(self) -> _ForeignResp:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b"<html>not json</html>"
+
+    with patch("urllib.request.urlopen", return_value=_ForeignResp()):
+        assert launcher.check_health("127.0.0.1", 8765) == ("port_conflict", None)
+
+
+def test_wait_for_health_tolerates_slow_cold_boot_starting_state() -> None:
+    class _AliveProc:
+        returncode = None
+
+        def poll(self) -> None:
+            return None
+
+    states = iter(
+        [
+            ("down", None),
+            ("starting", None),
+            ("starting", None),
+            ("ok", {"app_name": APP_NAME, "status": "ok"}),
+        ]
+    )
+    ready = launcher.wait_for_health(
+        "127.0.0.1",
+        8765,
+        timeout=5.0,
+        process=_AliveProc(),
+        health_fn=lambda _h, _p: next(states),
+        sleep_fn=lambda _s: None,
+    )
+    assert ready is True
+
+    # Without an active MyTube process or booting PID, an unresponsive open port is a conflict.
+    with pytest.raises(RuntimeError, match="Another application"):
+        launcher.wait_for_health(
+            "127.0.0.1",
+            8765,
+            timeout=2.0,
+            process=None,
+            booting_pid=None,
+            health_fn=lambda _h, _p: ("starting", None),
+            sleep_fn=lambda _s: None,
+        )
+
+    # A confirmed foreign HTTP server still fails immediately even when process is alive.
+    with pytest.raises(RuntimeError, match="Another application"):
+        launcher.wait_for_health(
+            "127.0.0.1",
+            8765,
+            timeout=2.0,
+            process=_AliveProc(),
+            health_fn=lambda _h, _p: ("port_conflict", None),
+            sleep_fn=lambda _s: None,
+        )
+
+
+def test_launch_reuses_booting_mytube_pid_and_rejects_foreign_listener(
+    tmp_path: Path,
+) -> None:
+    pid_file = tmp_path / ".cache" / "mytube-server.pid"
+    pid_file.parent.mkdir(parents=True)
+    pid_file.write_text("4321", encoding="utf-8")
+
+    # Case 1: Port is open ("starting") and PID file belongs to a booting MyTube process -> reuse.
+    started: list[int] = []
+    opened: list[str] = []
+    states = iter(
+        [
+            ("starting", None),
+            ("starting", None),
+            ("ok", {"app_name": APP_NAME, "status": "ok", "pid": 4321}),
+        ]
+    )
+    with patch.object(launcher.time, "sleep", return_value=None):
+        result = launcher.launch(
+            "127.0.0.1",
+            8765,
+            root_dir=tmp_path,
+            pid_file=pid_file,
+            health_fn=lambda _h, _p: next(states),
+            start_fn=lambda *_a, **_kw: started.append(1),
+            open_fn=lambda url: (opened.append(url), "app")[1],
+            is_mytube_pid_fn=lambda pid, _root: pid == 4321,
+        )
+    assert result == "reused"
+    assert started == []
+    assert opened == ["http://127.0.0.1:8765"]
+
+    # Case 2: Concurrent launch while first MyTube process is still importing ("down" -> "starting" -> "ok").
+    states2 = iter(
+        [
+            ("down", None),
+            ("starting", None),
+            ("ok", {"app_name": APP_NAME, "status": "ok", "pid": 4321}),
+        ]
+    )
+    with patch.object(launcher.time, "sleep", return_value=None):
+        result2 = launcher.launch(
+            "127.0.0.1",
+            8765,
+            root_dir=tmp_path,
+            pid_file=pid_file,
+            health_fn=lambda _h, _p: next(states2),
+            start_fn=lambda *_a, **_kw: started.append(1),
+            open_fn=lambda url: (opened.append(url), "app")[1],
+            is_mytube_pid_fn=lambda pid, _root: pid == 4321,
+        )
+    assert result2 == "reused"
+    assert started == []
+
+    # Case 3: Port is open ("starting") but PID does NOT belong to MyTube -> foreign port conflict.
+    with pytest.raises(RuntimeError, match="already in use"):
+        launcher.launch(
+            "127.0.0.1",
+            8765,
+            root_dir=tmp_path,
+            pid_file=pid_file,
+            health_fn=lambda _h, _p: ("starting", None),
+            start_fn=lambda *_a, **_kw: started.append(1),
+            open_fn=lambda url: (opened.append(url), "app")[1],
+            is_mytube_pid_fn=lambda _pid, _root: False,
+        )
+    assert started == []
+
+
+def test_launch_pyw_supports_no_browser_and_suppresses_silent_popup() -> None:
+    import importlib.machinery
+    import importlib.util
+
+    pyw_path = ROOT_DIR / "scripts" / "launch.pyw"
+    loader = importlib.machinery.SourceFileLoader("mytube_launch_pyw", str(pyw_path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+
+    calls: list[tuple[str, int, bool]] = []
+    errors: list[str] = []
+
+    with (
+        patch.object(
+            mod,
+            "launch",
+            side_effect=lambda host, port, no_browser=False: calls.append(
+                (host, port, no_browser)
+            ),
+        ),
+        patch.object(mod, "_show_error", side_effect=errors.append),
+    ):
+        assert mod.main(["--no-browser"]) == 0
+        assert calls == [("127.0.0.1", 8765, True)]
+        assert errors == []
+
+    with (
+        patch.object(mod, "launch", side_effect=RuntimeError("boom")),
+        patch.object(mod, "_show_error", side_effect=errors.append),
+    ):
+        assert mod.main(["--no-browser"]) == 1
+        assert errors == []
+        assert mod.main([]) == 1
+        assert errors == ["boom"]

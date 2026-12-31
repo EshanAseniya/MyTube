@@ -8,13 +8,16 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from backend.db.settings_repo import (
+    SETTINGS_REGISTRY,
     SettingValidationError,
     get_all_settings,
     get_default_settings,
     get_setting,
     reset_settings,
     update_settings,
+    validate_setting_value,
 )
+from backend.windows_startup import WindowsStartupError
 
 _DEFAULT_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
@@ -57,6 +60,7 @@ def build_settings_router(
     db_path: Path,
     loopback_hosts: Collection[str] = _DEFAULT_LOOPBACK_HOSTS,
     encoder_status_provider: Callable[[], dict[str, Any]] | None = None,
+    startup_sync_fn: Callable[[bool], None] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -86,6 +90,24 @@ def build_settings_router(
 
     @router.patch("", response_model=SettingsResponse)
     def api_patch_settings(payload: SettingsPatchIn) -> SettingsResponse:
+        try:
+            for key, value in payload.settings.items():
+                validate_setting_value(key, value)
+        except SettingValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+        if "app.start_on_login" in payload.settings and startup_sync_fn is not None:
+            try:
+                startup_sync_fn(bool(payload.settings["app.start_on_login"]))
+            except WindowsStartupError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=str(exc),
+                ) from exc
+
         try:
             updated = update_settings(db_path, payload.settings)
         except SettingValidationError as exc:
@@ -134,6 +156,28 @@ def build_settings_router(
         payload: SettingsResetIn | None = None,
     ) -> SettingsResponse:
         keys = payload.keys if payload is not None else None
+        if keys is not None:
+            for key in keys:
+                if key not in SETTINGS_REGISTRY:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"Unknown setting key: {key!r}",
+                    )
+
+        resetting_startup = keys is None or "app.start_on_login" in keys
+        if (
+            resetting_startup
+            and startup_sync_fn is not None
+            and bool(get_setting(db_path, "app.start_on_login"))
+        ):
+            try:
+                startup_sync_fn(False)
+            except WindowsStartupError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=str(exc),
+                ) from exc
+
         try:
             updated = reset_settings(db_path, keys)
         except SettingValidationError as exc:

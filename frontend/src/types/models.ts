@@ -338,6 +338,7 @@ export interface AppSettings {
   "app.remember_window_size": boolean;
   "app.window_width": number;
   "app.window_height": number;
+  "app.start_on_login": boolean;
   "playback.default_click_action": DefaultClickAction;
   "player.remember_window_size": boolean;
   "player.window_width": number;

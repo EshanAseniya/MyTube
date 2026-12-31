@@ -100,6 +100,59 @@ def _is_pid_running(pid: int) -> bool:
         return False
 
 
+def _get_process_image_path(pid: int) -> str | None:
+    if pid <= 0 or os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        process_query_limited = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(process_query_limited, False, int(pid))
+        if not handle:
+            return None
+        try:
+            buf_size = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(buf_size.value)
+            ok = kernel32.QueryFullProcessImageNameW(
+                handle,
+                0,
+                buf,
+                ctypes.byref(buf_size),
+            )
+            if not ok:
+                return None
+            return buf.value
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return None
+
+
+def _is_mytube_server_pid(pid: int, root_dir: Path = ROOT_DIR) -> bool:
+    """Return True if *pid* is an active Python process likely belonging to MyTube."""
+    if not _is_pid_running(pid):
+        return False
+    if os.name != "nt":
+        return True
+    image_path = _get_process_image_path(pid)
+    if not image_path:
+        return False
+    exe_name = Path(image_path).name.lower()
+    if exe_name not in {"python.exe", "pythonw.exe"}:
+        return False
+    try:
+        venv_python = resolve_venv_python(root_dir).resolve()
+        if Path(image_path).resolve() == venv_python:
+            return True
+    except (FileNotFoundError, OSError):
+        pass
+    # Virtualenv python.exe on Windows may spawn/redirect through base Python;
+    # any active user-accessible python.exe recorded in our PID file qualifies.
+    return True
+
+
 def _terminate_pid(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -199,14 +252,17 @@ def check_health(
     port: int = DEFAULT_PORT,
     timeout: float = 1.5,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Return ('ok', payload), ('port_conflict', payload_or_None), or ('down', None)."""
+    """Return ('ok', payload), ('port_conflict', payload_or_None), ('starting', None), or ('down', None)."""
     url = f"{server_url(host, port)}/api/health"
     req = urllib.request.Request(url, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if resp.status != 200:
                 return ("port_conflict", None)
-            data = json.loads(resp.read().decode("utf-8"))
+            try:
+                data = json.loads(resp.read().decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return ("port_conflict", None)
             if (
                 isinstance(data, dict)
                 and data.get("status") == "ok"
@@ -216,9 +272,9 @@ def check_health(
             return ("port_conflict", data if isinstance(data, dict) else None)
     except urllib.error.HTTPError:
         return ("port_conflict", None)
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+    except (urllib.error.URLError, TimeoutError, OSError):
         if _is_port_open(host, port, timeout=min(timeout, 0.5)):
-            return ("port_conflict", None)
+            return ("starting", None)
         return ("down", None)
 
 
@@ -433,10 +489,12 @@ def wait_for_health(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
     *,
-    timeout: float = 20.0,
+    timeout: float = 30.0,
     poll_interval: float = 0.25,
     process: Any | None = None,
+    booting_pid: int | None = None,
     health_fn: Callable[[str, int], tuple[str, dict[str, Any] | None]] = check_health,
+    is_pid_running_fn: Callable[[int], bool] = _is_pid_running,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> bool:
     deadline = time.monotonic() + timeout
@@ -448,11 +506,39 @@ def wait_for_health(
             raise RuntimeError(
                 f"Another application is already listening on {host}:{port}."
             )
-        if process is not None and process.poll() is not None:
-            raise RuntimeError(
-                f"{APP_NAME} backend exited unexpectedly (code {process.returncode}). "
-                "Check mytube-server.log for details."
-            )
+        if state == "starting":
+            if process is not None:
+                if process.poll() is not None:
+                    raise RuntimeError(
+                        f"{APP_NAME} backend exited unexpectedly (code {process.returncode}). "
+                        "Check mytube-server.log for details."
+                    )
+            elif booting_pid is not None:
+                if not is_pid_running_fn(booting_pid):
+                    final_state, _ = health_fn(host, port)
+                    if final_state == "ok":
+                        return True
+                    if final_state == "down":
+                        return False
+                    raise RuntimeError(
+                        f"Another application is already listening on {host}:{port}."
+                    )
+            else:
+                raise RuntimeError(
+                    f"Another application is already listening on {host}:{port}."
+                )
+        else:
+            if process is not None and process.poll() is not None:
+                raise RuntimeError(
+                    f"{APP_NAME} backend exited unexpectedly (code {process.returncode}). "
+                    "Check mytube-server.log for details."
+                )
+            if (
+                process is None
+                and booting_pid is not None
+                and not is_pid_running_fn(booting_pid)
+            ):
+                return False
         sleep_fn(poll_interval)
     return False
 
@@ -490,6 +576,26 @@ def stop_server(
                 sleep_fn(0.3)
             return not port_open_fn(host, port)
         return False
+    if state == "starting":
+        if target_pid is not None and is_pid_running_fn(target_pid):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                cur_state, _ = health_fn(host, port)
+                if cur_state == "ok":
+                    state = "ok"
+                    break
+                if not is_pid_running_fn(target_pid) and not port_open_fn(host, port):
+                    return True
+                sleep_fn(0.2)
+            if state != "ok":
+                if force_on_timeout and is_pid_running_fn(target_pid):
+                    terminate_pid_fn(target_pid)
+                    sleep_fn(0.3)
+                return not port_open_fn(host, port)
+        else:
+            raise RuntimeError(
+                f"Port {host}:{port} is occupied by a non-{APP_NAME} service; refusing to stop it."
+            )
     if state == "port_conflict":
         raise RuntimeError(
             f"Port {host}:{port} is occupied by a non-{APP_NAME} service; refusing to stop it."
@@ -594,31 +700,80 @@ def launch(
     no_browser: bool = False,
     root_dir: Path = ROOT_DIR,
     profile_dir: Path = APP_PROFILE_DIR,
+    pid_file: Path | None = None,
     health_fn: Callable[[str, int], tuple[str, dict[str, Any] | None]] = check_health,
     start_fn: Callable[..., Any] = start_backend,
     wait_fn: Callable[..., bool] = wait_for_health,
     open_fn: Callable[..., str] = open_ui,
     window_size_fn: Callable[[str, int], tuple[int, int] | None] = fetch_app_window_size,
     screen_bounds_fn: Callable[[], tuple[int, int] | None] = get_screen_work_area,
+    is_mytube_pid_fn: Callable[[int, Path], bool] = _is_mytube_server_pid,
 ) -> str:
     url = server_url(host, port)
+    resolved_pid_file = (
+        pid_file
+        if pid_file is not None
+        else root_dir / ".cache" / "mytube-server.pid"
+    )
+
+    def _wait_for_booting_pid(booting_pid: int) -> bool:
+        if wait_fn is wait_for_health:
+            return wait_fn(
+                host,
+                port,
+                booting_pid=booting_pid,
+                health_fn=health_fn,
+                is_pid_running_fn=lambda p: is_mytube_pid_fn(p, root_dir),
+            )
+        return wait_fn(host, port, process=None, health_fn=health_fn)
+
     state, _ = health_fn(host, port)
     if state == "port_conflict":
         raise RuntimeError(
             f"Cannot start {APP_NAME}: port {host}:{port} is already in use by another app."
         )
 
+    result: str | None = None
     if state == "ok":
         result = "reused"
-    else:
-        proc = start_fn(host, port, root_dir=root_dir)
-        ready = wait_fn(host, port, process=proc, health_fn=health_fn)
-        if not ready:
+    elif state == "starting":
+        booting_pid = read_pid_file(resolved_pid_file)
+        if booting_pid is not None and is_mytube_pid_fn(booting_pid, root_dir):
+            ready = _wait_for_booting_pid(booting_pid)
+            if not ready:
+                raise RuntimeError(
+                    f"{APP_NAME} backend did not become ready at {url} in time. "
+                    "Check mytube-server.log for details."
+                )
+            result = "reused"
+        else:
             raise RuntimeError(
-                f"{APP_NAME} backend did not become ready at {url} in time. "
-                "Check mytube-server.log for details."
+                f"Cannot start {APP_NAME}: port {host}:{port} is already in use by another app."
             )
-        result = "started"
+    else:
+        booting_pid = read_pid_file(resolved_pid_file)
+        if booting_pid is not None and is_mytube_pid_fn(booting_pid, root_dir):
+            ready = _wait_for_booting_pid(booting_pid)
+            if ready:
+                result = "reused"
+            else:
+                recheck_state, _ = health_fn(host, port)
+                if recheck_state == "ok":
+                    result = "reused"
+                elif recheck_state == "port_conflict":
+                    raise RuntimeError(
+                        f"Cannot start {APP_NAME}: port {host}:{port} is already in use by another app."
+                    )
+
+        if result is None:
+            proc = start_fn(host, port, root_dir=root_dir)
+            ready = wait_fn(host, port, process=proc, health_fn=health_fn)
+            if not ready:
+                raise RuntimeError(
+                    f"{APP_NAME} backend did not become ready at {url} in time. "
+                    "Check mytube-server.log for details."
+                )
+            result = "started"
 
     if not no_browser:
         if open_fn is open_ui:

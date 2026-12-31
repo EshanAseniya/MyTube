@@ -3,13 +3,38 @@ import { useSettings } from "../../hooks/useSettings";
 import type { SettingsSectionProps } from "./registry";
 
 export function GeneralSettingsSection({ health }: SettingsSectionProps) {
-  const { resetSettings, saving } = useSettings();
+  const { settings, updateSettings, resetSettings, saving } = useSettings();
   const [confirmReset, setConfirmReset] = useState(false);
 
+  const startOnLogin = settings["app.start_on_login"];
   const binaries = health ? Object.values(health.binaries) : [];
 
   return (
     <div className="settings-section">
+      <div className="settings-card">
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={startOnLogin}
+            disabled={saving}
+            onChange={(event) =>
+              void updateSettings({
+                "app.start_on_login": event.target.checked,
+              })
+            }
+          />
+          <div>
+            <span className="settings-toggle__title">
+              Start MyTube server on Windows startup
+            </span>
+            <span className="settings-toggle__desc">
+              Starts the background server quietly when you sign in to Windows
+              (no popup window) so opening MyTube is instant.
+            </span>
+          </div>
+        </label>
+      </div>
+
       <div className="settings-card">
         <h3 className="settings-card__title">Read-Only Media Guarantee</h3>
         <p className="settings-card__desc">
