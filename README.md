@@ -22,7 +22,37 @@ User video files are **never modified, moved, renamed, or deleted**.
   - `src/components/` — collapsible `Sidebar`, focused cards with click-to-play and horizontal `⋯` menu, `FilterBar` with smooth column slider (`2`–`8`), `BulkActionBar`, docked `VideoDetailDrawer` & `HistoryDrawer` (no dark overlay), `ThumbnailPicker`, scan/preview status strips, and modular `settings/` section registry (`General`, `Appearance`, `Playback`, `Player (mpv)`).
 - **Scripts (`scripts/`):** Windows launcher, windowless entry point, shutdown helper, and Desktop shortcut creator.
 
-## Setup
+## Desktop App Installation, Data & Upgrades (Windows)
+
+MyTube packages as a standalone per-user Windows NSIS installer (`MyTube_<version>_x64-setup.exe`) containing the Tauri desktop shell, frozen Python backend sidecar, and bundled `ffmpeg`, `ffprobe`, and `mpv`.
+
+- **Install location (read-only app files):** `%LOCALAPPDATA%\MyTube` (no admin rights required; WebView2 runtime bootstraps silently if missing).
+- **Unsigned build SmartScreen note:** Release installers are currently unsigned. On first run, Windows SmartScreen may show *"Windows protected your PC"* — click **More info → Run anyway** (you can also verify the installer's SHA-256 hash with `Get-FileHash <installer.exe> -Algorithm SHA256`).
+- **User data directory (`%LOCALAPPDATA%\com.mytube.desktop`):** Cleanly separated from the install folder (also accessible via **Settings → General → Open Data Folder**):
+  - `mytube.db` (plus `-wal`/`-shm` while running) — all libraries, folder paths, metadata, taxonomy, watch progress, and history.
+  - `cache/` — generated thumbnails and H.264 `.mp4` hover previews.
+  - `mpv/` — user `mpv` configuration (`mpv.conf`, `input.conf`, `scripts/` for custom OSCs like `ModernZ`/`uosc`); MyTube writes only its managed `mytube-input.conf` here.
+  - `logs/` — sidecar logs (`mytube-sidecar.log`).
+  - `backups/` — automatic WAL-safe pre-migration SQLite backups (`mytube-v<old>-<timestamp>.db`, newest 5 kept) created before any schema upgrade.
+  - `window-state.json` — persisted desktop window bounds.
+- **System tray, single instance & Windows startup:**
+  - Closing the window minimizes MyTube to the system tray by default (**Settings → General → Minimize to system tray when closing window**); use **Quit** in the header or tray menu to stop the backend cleanly.
+  - Launching MyTube while already running focuses the existing window.
+  - Enabling **Settings → General → Start MyTube on Windows startup** registers `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MyTube` with `--minimized` so MyTube starts quietly in the tray.
+- **Upgrading:** Running a newer installer stops any running MyTube processes and, if `%LOCALAPPDATA%\com.mytube.desktop\mytube.db` exists, prompts you to **Keep & migrate existing libraries/data (Recommended)** or perform a **Fresh install** (requiring explicit confirmation; only deletes MyTube app data — your video files on disk are **never** touched).
+- **Uninstalling:** Stops running MyTube processes, removes `%LOCALAPPDATA%\MyTube`, shortcuts, and the `HKCU\...\Run\MyTube` startup entry. By default, user data in `%LOCALAPPDATA%\com.mytube.desktop` (`mytube.db`, `mpv/`, `backups/`) is preserved unless you explicitly check **Delete app data** during uninstall.
+
+### Building a Windows Release Installer
+
+With `.venv`, `frontend`, and `./bin/` (`ffmpeg.exe`, `ffprobe.exe`, `mpv/mpv.exe`) set up:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1
+```
+
+Optional flags `-SkipFrontend` and `-SkipBackend` speed up iterative packaging. The script validates `./bin/`, builds `frontend/dist`, freezes the `--onedir` Python sidecar, stages resources into gitignored `src-tauri/resources/` (excluding any personal `bin/mpv/portable_config/`), builds a solid-LZMA NSIS installer under `src-tauri\target\release\bundle\nsis\`, and prints its path, size, and SHA-256 hash.
+
+## Setup (Development)
 
 1. **Backend virtual environment:**
    ```powershell
@@ -93,9 +123,10 @@ The default theme is `dark`. To add a custom theme:
 
 ## Backup & Restore
 
-- **Backup:** Stop MyTube first (`.\scripts\stop_mytube.ps1` or header **Quit**), then copy `mytube.db` (and any `-wal`/`-shm` files if present) to your backup location. This file contains all Libraries, folders, cached metadata, tags, people, channels, categories, watch progress, and view history.
-- **Restore:** Stop MyTube, replace `mytube.db` with your backup copy, and relaunch.
-- **Cache (`.cache/`):** Safe to omit from backups or delete while MyTube is stopped. Phase 1 thumbnails regenerate on rescan, and Phase 2 WebM hover previews regenerate from the background queue (note: custom picked thumbnail frames are stored in `.cache/<library_id>/thumbs/`, so back up `.cache/` too if you want to preserve manual thumbnail overrides).
+- **Automatic pre-migration backups:** Before applying any SQLite schema upgrade, MyTube creates an atomic WAL-safe backup under `<data_dir>/backups/mytube-v<old>-<timestamp>.db` (retaining the newest 5).
+- **Manual backup:** Quit MyTube first (header/tray **Quit**, or `.\scripts\stop_mytube.ps1` in dev mode), then copy `mytube.db` (and any `-wal`/`-shm` files if present) from `%LOCALAPPDATA%\com.mytube.desktop\` (installed app) or the repo root (dev mode). This file contains all Libraries, folders, cached metadata, tags, people, channels, categories, watch progress, and view history.
+- **Restore:** Quit MyTube, replace `mytube.db` with your backup copy, and relaunch.
+- **Cache (`cache/` or dev `.cache/`):** Safe to omit from backups or delete while MyTube is stopped. Phase 1 thumbnails regenerate on rescan, and Phase 2 hover previews regenerate from the background queue (note: custom picked thumbnail frames are stored in `cache/<library_id>/thumbs/`, so back up the cache folder too if you want to preserve manual thumbnail overrides).
 
 ## Verification
 
