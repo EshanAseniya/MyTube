@@ -1,6 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ArrowDown, ArrowUp, RotateCcw, X } from "lucide-react";
+import {
+  OVERLAY_EXIT_MS,
+  prefersReducedMotion,
+  usePresence,
+} from "../hooks/usePresence";
 import type { SiblingOrderControls } from "../types/models";
+import { Icon } from "./Icon";
 import "./QuickEditPopover.css";
 
 export interface PopoverAnchor {
@@ -52,6 +59,11 @@ export function QuickEditPopover({
 }: QuickEditPopoverProps) {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const closingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const [isOpen, setIsOpen] = useState(true);
+  const { phase } = usePresence(isOpen, OVERLAY_EXIT_MS);
   const [nameDraft, setNameDraft] = useState(rename?.currentValue ?? "");
   const [positionDraft, setPositionDraft] = useState(
     order ? String(order.index + 1) : "1"
@@ -61,6 +73,33 @@ export function QuickEditPopover({
     left: anchor.x,
     top: anchor.y,
   });
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setIsOpen(false);
+    if (prefersReducedMotion()) {
+      onCloseRef.current();
+      return;
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onCloseRef.current();
+    }, OVERLAY_EXIT_MS);
+  }, []);
 
   useEffect(() => {
     setNameDraft(rename?.currentValue ?? "");
@@ -100,22 +139,23 @@ export function QuickEditPopover({
   }, [Boolean(rename)]);
 
   useEffect(() => {
+    if (!isOpen) return;
     function handleMouseDown(event: MouseEvent) {
       if (
         popoverRef.current &&
         !popoverRef.current.contains(event.target as Node)
       ) {
-        onClose();
+        requestClose();
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        requestClose();
       }
     }
     function handleResize() {
-      onClose();
+      requestClose();
     }
     document.addEventListener("mousedown", handleMouseDown);
     document.addEventListener("keydown", handleKeyDown);
@@ -125,18 +165,18 @@ export function QuickEditPopover({
       document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", handleResize);
     };
-  }, [onClose]);
+  }, [isOpen, requestClose]);
 
   async function runAction(
     fn: () => void | Promise<void>,
     closeAfter = true
   ) {
-    if (busy) return;
+    if (busy || !isOpen) return;
     setBusy(true);
     try {
       await fn();
       if (closeAfter) {
-        onClose();
+        requestClose();
       }
     } finally {
       setBusy(false);
@@ -152,7 +192,7 @@ export function QuickEditPopover({
       return;
     }
     if (trimmed === rename.currentValue) {
-      onClose();
+      requestClose();
       return;
     }
     void runAction(() => rename.onSave(trimmed), true);
@@ -166,19 +206,29 @@ export function QuickEditPopover({
     const clamped = Math.min(Math.max(1, parsed), order.total);
     setPositionDraft(String(clamped));
     if (clamped - 1 === order.index) {
-      onClose();
+      requestClose();
       return;
     }
     void runAction(() => order.onSetPosition(clamped), true);
   }
 
+  const isExiting = !isOpen || phase === "exiting";
+  const popoverClass = [
+    "quick-edit-popover",
+    phase === "open" && isOpen ? "quick-edit-popover--open" : "",
+    isExiting ? "quick-edit-popover--exiting" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const content = (
     <div
       ref={popoverRef}
-      className="quick-edit-popover"
+      className={popoverClass}
       style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
       role="dialog"
       aria-label={title}
+      aria-hidden={isExiting ? "true" : undefined}
       tabIndex={-1}
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
@@ -198,10 +248,11 @@ export function QuickEditPopover({
         <button
           type="button"
           className="quick-edit-popover__close"
-          onClick={onClose}
+          onClick={requestClose}
+          disabled={isExiting}
           aria-label="Close quick edit menu"
         >
-          ×
+          <Icon icon={X} size="1.05em" />
         </button>
       </div>
 
@@ -261,7 +312,8 @@ export function QuickEditPopover({
               disabled={busy || order.index <= 0}
               onClick={() => void runAction(() => order.onMoveUp(), false)}
             >
-              ↑ Move Up
+              <Icon icon={ArrowUp} size="0.95em" />
+              <span>Move Up</span>
             </button>
             <button
               type="button"
@@ -269,7 +321,8 @@ export function QuickEditPopover({
               disabled={busy || order.index >= order.total - 1}
               onClick={() => void runAction(() => order.onMoveDown(), false)}
             >
-              ↓ Move Down
+              <Icon icon={ArrowDown} size="0.95em" />
+              <span>Move Down</span>
             </button>
           </div>
           {order.total > 1 && (
@@ -335,7 +388,8 @@ export function QuickEditPopover({
             disabled={busy}
             onClick={() => void runAction(() => cover.onResetCover(), true)}
           >
-            Reset cover
+            <Icon icon={RotateCcw} size="0.95em" />
+            <span>Reset cover</span>
           </button>
         </div>
       )}

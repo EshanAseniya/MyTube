@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  Film,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Shuffle,
+  Trash2,
+  X,
+} from "lucide-react";
 import { createTaxonomyItem } from "../api/taxonomy";
 import { regenerateVideoPreview, updateVideo } from "../api/videos";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { ThumbnailPicker } from "./ThumbnailPicker";
 import type {
@@ -311,7 +322,10 @@ export function VideoDetailDrawer({
                   onError={() => setThumbFailed(true)}
                 />
               ) : (
-                <div className="detail-drawer__thumb-empty">No thumbnail</div>
+                <div className="detail-drawer__thumb-empty">
+                  <Icon icon={Film} size="2em" strokeWidth={1.5} />
+                  <span>No thumbnail</span>
+                </div>
               )}
               {previewActive && canPreview && video.preview_url && (
                 <video
@@ -352,11 +366,14 @@ export function VideoDetailDrawer({
                   disabled={video.is_missing || playing}
                   onClick={() => void onPlay(video, false)}
                 >
-                  {playing
-                    ? "Launching mpv..."
-                    : hasSavedProgress && resumeLabel
-                      ? `▶ Resume (${resumeLabel})`
-                      : "▶ Play"}
+                  <Icon icon={Play} size="0.95em" />
+                  <span>
+                    {playing
+                      ? "Launching mpv..."
+                      : hasSavedProgress && resumeLabel
+                        ? `Resume (${resumeLabel})`
+                        : "Play"}
+                  </span>
                 </button>
                 {video.resume_position > 0 && (
                   <button
@@ -365,7 +382,8 @@ export function VideoDetailDrawer({
                     disabled={video.is_missing || playing}
                     onClick={() => void onPlay(video, true)}
                   >
-                    ↺ Play from start
+                    <Icon icon={RotateCcw} size="0.95em" />
+                    <span>Play from start</span>
                   </button>
                 )}
                 {video.is_missing && onDeleteMissing && (
@@ -374,7 +392,8 @@ export function VideoDetailDrawer({
                     className="btn btn--danger-ghost btn--sm"
                     onClick={() => onDeleteMissing(video)}
                   >
-                    Remove from Library
+                    <Icon icon={Trash2} size="0.95em" />
+                    <span>Remove from Library</span>
                   </button>
                 )}
               </div>
@@ -393,9 +412,16 @@ export function VideoDetailDrawer({
                     disabled={video.is_missing || regeneratingMode !== null}
                     onClick={() => void handleRegeneratePreview(false)}
                   >
-                    {regeneratingMode === "even"
-                      ? "Regenerating..."
-                      : "Regenerate Preview"}
+                    <Icon
+                      icon={RefreshCw}
+                      size="0.9em"
+                      className={regeneratingMode === "even" ? "icon-spin" : undefined}
+                    />
+                    <span>
+                      {regeneratingMode === "even"
+                        ? "Regenerating..."
+                        : "Regenerate Preview"}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -412,9 +438,16 @@ export function VideoDetailDrawer({
                     }
                     onClick={() => void handleRegeneratePreview(true)}
                   >
-                    {regeneratingMode === "random"
-                      ? "Randomizing..."
-                      : "Randomize Preview"}
+                    <Icon
+                      icon={Shuffle}
+                      size="0.9em"
+                      className={regeneratingMode === "random" ? "icon-spin" : undefined}
+                    />
+                    <span>
+                      {regeneratingMode === "random"
+                        ? "Randomizing..."
+                        : "Randomize Preview"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -572,7 +605,8 @@ export function VideoDetailDrawer({
                     )
                   }
                 >
-                  + New
+                  <Icon icon={Plus} size="0.9em" />
+                  <span>New</span>
                 </button>
               </div>
             </div>
@@ -609,7 +643,7 @@ export function VideoDetailDrawer({
                         }
                         aria-label={`Remove person ${person.name}`}
                       >
-                        ×
+                        <Icon icon={X} size="0.9em" />
                       </button>
                     </span>
                   ))
@@ -662,7 +696,8 @@ export function VideoDetailDrawer({
                     )
                   }
                 >
-                  + Add
+                  <Icon icon={Plus} size="0.9em" />
+                  <span>Add</span>
                 </button>
               </div>
             </div>
@@ -701,7 +736,7 @@ export function VideoDetailDrawer({
                         }
                         aria-label={`Remove category ${cat.name}`}
                       >
-                        ×
+                        <Icon icon={X} size="0.9em" />
                       </button>
                     </span>
                   ))
@@ -754,7 +789,8 @@ export function VideoDetailDrawer({
                     )
                   }
                 >
-                  + Add
+                  <Icon icon={Plus} size="0.9em" />
+                  <span>Add</span>
                 </button>
               </div>
             </div>
@@ -788,7 +824,7 @@ export function VideoDetailDrawer({
                         }
                         aria-label={`Remove tag ${tag.name}`}
                       >
-                        ×
+                        <Icon icon={X} size="0.9em" />
                       </button>
                     </span>
                   ))
@@ -837,7 +873,8 @@ export function VideoDetailDrawer({
                     void createAndAssign("tags", newTag, () => setNewTag(""))
                   }
                 >
-                  + Add
+                  <Icon icon={Plus} size="0.9em" />
+                  <span>Add</span>
                 </button>
               </div>
             </div>

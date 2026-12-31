@@ -26,21 +26,33 @@
   line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .manage-taxonomy__tab:hover:not(.manage-taxonomy__tab--active) {
   background-color: var(--color-surface-hover);
+  border-color: var(--color-border-hover);
   color: var(--color-text);
 }
 
+.manage-taxonomy__tab:active {
+  transform: scale(var(--scale-press));
+}
+
 .manage-taxonomy__tab--active {
-  background-color: var(--color-accent-subtle);
+  background-color: var(--color-accent-active-bg);
   border-color: var(--color-accent-border);
   color: var(--color-text);
+  box-shadow: var(--shadow-highlight);
 }
 
 .manage-taxonomy__tab-count {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
 }
 
@@ -57,16 +69,26 @@
   min-width: 10rem;
 }
 
+.manage-taxonomy__search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--control-padding-x);
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
 .manage-taxonomy__search {
   width: 100%;
   min-height: var(--btn-sm-min-height);
-  padding: var(--control-padding-y) 2.2em var(--control-padding-y) var(--control-padding-x);
+  padding: var(--control-padding-y) 2.2em var(--control-padding-y) 2.25em;
   background-color: var(--color-bg);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
   color: var(--color-text);
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .manage-taxonomy__search:focus {
@@ -124,6 +146,14 @@
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.manage-taxonomy__row:hover {
+  border-color: var(--color-border-hover);
+  background-color: var(--color-surface-hover);
 }
 
 .manage-taxonomy__row-main {

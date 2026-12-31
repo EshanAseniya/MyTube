@@ -7,6 +7,20 @@
   justify-content: center;
   padding: var(--space-4);
   background-color: var(--color-overlay);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.modal-overlay--open {
+  opacity: 1;
+}
+
+.modal-overlay--exiting {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .modal-dialog {
@@ -17,9 +31,28 @@
   background-color: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), var(--shadow-highlight);
   overflow: hidden;
   outline: none;
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+
+.modal-dialog--open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.modal-dialog--exiting {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .modal-dialog--sm {
@@ -73,24 +106,34 @@
   justify-content: center;
   min-width: var(--btn-sm-min-height);
   min-height: var(--btn-sm-min-height);
-  padding: 0.2em 0.45em;
+  padding: 0.25em;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
-  font-size: var(--text-xl);
+  font-size: var(--text-base);
   line-height: 1;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .modal-dialog__close:hover:not(:disabled) {
   background-color: var(--color-surface-hover);
+  border-color: var(--color-border-hover);
   color: var(--color-text);
 }
 
+.modal-dialog__close:active:not(:disabled) {
+  transform: scale(var(--scale-press));
+}
+
 .modal-dialog__close:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .modal-dialog__body {

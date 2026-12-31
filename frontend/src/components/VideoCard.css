@@ -416,7 +416,28 @@
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg), var(--shadow-highlight);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
   color: var(--color-text);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.video-card-pills-popover--open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.video-card-pills-popover--exiting {
+  opacity: 0;
+  transform: translateY(-2px) scale(0.98);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .video-card-pills-popover__header {

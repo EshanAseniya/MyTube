@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { Film, Info, Play, Search, Trash2, X } from "lucide-react";
 import {
   clearViewHistory,
   deleteViewHistoryEntry,
   listViewHistory,
 } from "../api/player";
 import type { ViewHistoryEntry } from "../types/models";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import "./HistoryDrawer.css";
 
@@ -143,21 +145,29 @@ export function HistoryDrawer({
       >
         <div className="history-drawer__content">
           <div className="history-drawer__toolbar">
-            <input
-              type="search"
-              className="history-drawer__search"
-              placeholder="Filter history by title..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              aria-label="Filter view history"
-            />
+            <div className="history-drawer__search-wrap">
+              <Icon
+                icon={Search}
+                size="0.95em"
+                className="history-drawer__search-icon"
+              />
+              <input
+                type="search"
+                className="history-drawer__search"
+                placeholder="Filter history by title..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="Filter view history"
+              />
+            </div>
             <button
               type="button"
               className="btn btn--danger-ghost btn--sm"
               disabled={busy || entries.length === 0}
               onClick={() => setConfirmClear(true)}
             >
-              Clear History
+              <Icon icon={Trash2} size="0.9em" />
+              <span>Clear History</span>
             </button>
           </div>
 
@@ -193,7 +203,9 @@ export function HistoryDrawer({
                           loading="lazy"
                         />
                       ) : (
-                        <div className="history-item__thumb-empty">VID</div>
+                        <div className="history-item__thumb-empty">
+                          <Icon icon={Film} size="1.4em" strokeWidth={1.5} />
+                        </div>
                       )}
                     </div>
 
@@ -210,7 +222,7 @@ export function HistoryDrawer({
                           aria-label={`Remove ${entry.video_title} from history`}
                           title="Remove entry"
                         >
-                          ×
+                          <Icon icon={X} size="1em" />
                         </button>
                       </div>
 
@@ -233,14 +245,16 @@ export function HistoryDrawer({
                           disabled={entry.video_is_missing}
                           onClick={() => onPlayVideoId(entry.video_id, false)}
                         >
-                          ▶ Play
+                          <Icon icon={Play} size="0.85em" />
+                          <span>Play</span>
                         </button>
                         <button
                           type="button"
                           className="btn btn--secondary btn--sm"
                           onClick={() => onOpenVideoDetail(entry.video_id)}
                         >
-                          Details
+                          <Icon icon={Info} size="0.85em" />
+                          <span>Details</span>
                         </button>
                       </div>
                     </div>
@@ -275,7 +289,8 @@ export function HistoryDrawer({
               disabled={busy}
               onClick={() => void handleClearAll()}
             >
-              {busy ? "Clearing…" : "Clear History"}
+              <Icon icon={Trash2} size="0.9em" />
+              <span>{busy ? "Clearing…" : "Clear History"}</span>
             </button>
           </>
         }

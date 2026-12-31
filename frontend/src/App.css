@@ -192,3 +192,13 @@
   justify-content: flex-end;
   gap: var(--space-3);
 }
+
+.icon-spin {
+  animation: app-icon-spin 0.9s linear infinite;
+}
+
+@keyframes app-icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

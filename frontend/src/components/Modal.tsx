@@ -6,6 +6,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import { OVERLAY_EXIT_MS, usePresence } from "../hooks/usePresence";
+import { Icon } from "./Icon";
 import "./Modal.css";
 
 export type ModalSize = "sm" | "md" | "lg" | "xl";
@@ -58,6 +61,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   const tokenRef = useRef<symbol | null>(null);
+  const { rendered, phase } = usePresence(open, OVERLAY_EXIT_MS);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -135,29 +139,49 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) {
+  if (!rendered) {
     return null;
   }
 
+  const isExiting = !open || phase === "exiting";
+
   function handleBackdropClick(event: MouseEvent<HTMLDivElement>) {
-    if (!closeOnBackdrop) return;
+    if (!open || !closeOnBackdrop) return;
     if (event.target !== event.currentTarget) return;
     const token = tokenRef.current;
     if (token && modalStack[modalStack.length - 1] !== token) return;
     onClose();
   }
 
+  const overlayClass = [
+    "modal-overlay",
+    phase === "open" && open ? "modal-overlay--open" : "",
+    isExiting ? "modal-overlay--exiting" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const dialogClass = [
+    "modal-dialog",
+    `modal-dialog--${size}`,
+    phase === "open" && open ? "modal-dialog--open" : "",
+    isExiting ? "modal-dialog--exiting" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return createPortal(
     <div
-      className="modal-overlay"
+      className={overlayClass}
       role="presentation"
+      aria-hidden={isExiting ? "true" : undefined}
       onMouseDown={handleBackdropClick}
     >
       <div
         ref={dialogRef}
-        className={`modal-dialog modal-dialog--${size}`}
+        className={dialogClass}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isExiting ? undefined : "true"}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : titleId}
         tabIndex={-1}
@@ -173,8 +197,9 @@ export function Modal({
               className="modal-dialog__close"
               onClick={onClose}
               aria-label="Close dialog"
+              disabled={isExiting}
             >
-              ×
+              <Icon icon={X} size="1.15em" />
             </button>
           </div>
         </header>

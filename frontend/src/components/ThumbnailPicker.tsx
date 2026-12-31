@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { Check, Images, Loader2, Shuffle } from "lucide-react";
 import {
   extractThumbnailCandidates,
   selectThumbnailCandidate,
 } from "../api/videos";
 import type { ThumbnailCandidate, VideoItem } from "../types/models";
+import { Icon } from "./Icon";
 import "./ThumbnailPicker.css";
 
 interface ThumbnailPickerProps {
@@ -82,7 +84,14 @@ export function ThumbnailPicker({
             onClick={() => void handleExtract(false)}
             disabled={loadingMode !== null || video.is_missing}
           >
-            {loadingMode === "even" ? "Extracting..." : "Extract 5 Frames"}
+            <Icon
+              icon={loadingMode === "even" ? Loader2 : Images}
+              size="0.9em"
+              className={loadingMode === "even" ? "icon-spin" : undefined}
+            />
+            <span>
+              {loadingMode === "even" ? "Extracting..." : "Extract 5 Frames"}
+            </span>
           </button>
           {candidates.length > 0 && (
             <button
@@ -92,7 +101,14 @@ export function ThumbnailPicker({
               disabled={loadingMode !== null || video.is_missing}
               title="Extract 5 random frames across the video"
             >
-              {loadingMode === "random" ? "Randomizing..." : "Randomize"}
+              <Icon
+                icon={loadingMode === "random" ? Loader2 : Shuffle}
+                size="0.9em"
+                className={loadingMode === "random" ? "icon-spin" : undefined}
+              />
+              <span>
+                {loadingMode === "random" ? "Randomizing..." : "Randomize"}
+              </span>
             </button>
           )}
         </div>
@@ -123,8 +139,20 @@ export function ThumbnailPicker({
                   alt={`Candidate frame ${frame.index + 1}`}
                   className="thumb-picker__img"
                 />
+                {isSelected && (
+                  <span
+                    className="thumb-picker__selected-badge"
+                    aria-hidden="true"
+                  >
+                    <Icon icon={Check} size="0.85em" strokeWidth={2.75} />
+                  </span>
+                )}
                 <span className="thumb-picker__ts">
-                  {isBusy ? "Saving..." : formatTimestamp(frame.timestamp)}
+                  {isBusy ? (
+                    <Icon icon={Loader2} size="0.9em" className="icon-spin" />
+                  ) : (
+                    formatTimestamp(frame.timestamp)
+                  )}
                 </span>
               </button>
             );

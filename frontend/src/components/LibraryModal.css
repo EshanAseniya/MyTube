@@ -75,15 +75,25 @@
 .folder-list__item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.folder-list__item:hover {
+  border-color: var(--color-border-hover);
+}
+
+.folder-list__icon {
+  color: var(--color-text-muted);
 }
 
 .folder-list__path {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: var(--leading-snug);
@@ -95,6 +105,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-1);
   min-height: var(--btn-sm-min-height);
   background: transparent;
   border: 1px solid var(--color-border-strong);
@@ -106,6 +117,14 @@
   line-height: var(--leading-tight);
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.folder-list__remove:active {
+  transform: scale(var(--scale-press));
 }
 
 .folder-list__remove:hover {
@@ -117,8 +136,10 @@
 .library-maintenance {
   margin: 0;
   padding: var(--space-3) var(--space-4);
+  background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-highlight);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

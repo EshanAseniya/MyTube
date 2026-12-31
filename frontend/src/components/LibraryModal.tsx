@@ -1,6 +1,15 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  Folder,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Tags,
+  Trash2,
+} from "lucide-react";
 import { pickFolder } from "../api/system";
 import type { Library, LibraryCreatePayload } from "../types/models";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import "./LibraryModal.css";
 
@@ -217,7 +226,8 @@ export function LibraryModal({
               onClick={() => void handleBrowseFolder()}
               disabled={busy}
             >
-              {browsing ? "Browsing..." : "Browse…"}
+              <Icon icon={FolderOpen} size="0.95em" />
+              <span>{browsing ? "Browsing..." : "Browse…"}</span>
             </button>
             <button
               type="button"
@@ -225,7 +235,8 @@ export function LibraryModal({
               onClick={handleAddFolder}
               disabled={busy}
             >
-              Add
+              <Icon icon={Plus} size="0.95em" />
+              <span>Add</span>
             </button>
           </div>
           {folderError && (
@@ -242,6 +253,11 @@ export function LibraryModal({
             <ul className="folder-list">
               {folders.map((folder, index) => (
                 <li key={`${folder}-${index}`} className="folder-list__item">
+                  <Icon
+                    icon={Folder}
+                    size="0.95em"
+                    className="folder-list__icon"
+                  />
                   <span className="folder-list__path">{folder}</span>
                   <button
                     type="button"
@@ -249,7 +265,8 @@ export function LibraryModal({
                     onClick={() => handleRemoveFolder(index)}
                     aria-label={`Remove ${folder}`}
                   >
-                    Remove
+                    <Icon icon={Trash2} size="0.9em" />
+                    <span>Remove</span>
                   </button>
                 </li>
               ))}
@@ -314,7 +331,8 @@ export function LibraryModal({
                   onClick={onManageTaxonomy}
                   disabled={busy}
                 >
-                  Manage Taxonomy
+                  <Icon icon={Tags} size="0.9em" />
+                  <span>Manage Taxonomy</span>
                 </button>
               </div>
             )}
@@ -341,7 +359,14 @@ export function LibraryModal({
                       : "Re-encode all hover previews in the background"
                   }
                 >
-                  {regeneratingPreviews ? "Starting…" : "Regenerate Previews"}
+                  <Icon
+                    icon={RefreshCw}
+                    size="0.9em"
+                    className={regeneratingPreviews ? "icon-spin" : undefined}
+                  />
+                  <span>
+                    {regeneratingPreviews ? "Starting…" : "Regenerate Previews"}
+                  </span>
                 </button>
               </div>
             )}
@@ -363,7 +388,8 @@ export function LibraryModal({
                   onClick={() => onCleanUpMissing(missingCount)}
                   disabled={busy}
                 >
-                  Clean Up Missing
+                  <Icon icon={Trash2} size="0.9em" />
+                  <span>Clean Up Missing</span>
                 </button>
               </div>
             )}

@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  FolderKanban,
+  Search,
+  Tag,
+  Trash2,
+  Tv,
+  User,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { deleteTaxonomyItem, pruneUnusedTaxonomy } from "../api/taxonomy";
 import type {
   LibraryTaxonomy,
   TaxonomyItem,
   TaxonomyKind,
 } from "../types/models";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import "./ManageTaxonomyModal.css";
 
@@ -19,11 +30,21 @@ interface ManageTaxonomyModalProps {
   }) => Promise<void> | void;
 }
 
-const TABS: { kind: TaxonomyKind; label: string; singular: string }[] = [
-  { kind: "tags", label: "Tags", singular: "tag" },
-  { kind: "people", label: "People", singular: "person" },
-  { kind: "channels", label: "Channels", singular: "channel" },
-  { kind: "categories", label: "Categories", singular: "category" },
+const TABS: {
+  kind: TaxonomyKind;
+  label: string;
+  singular: string;
+  icon: LucideIcon;
+}[] = [
+  { kind: "tags", label: "Tags", singular: "tag", icon: Tag },
+  { kind: "people", label: "People", singular: "person", icon: User },
+  { kind: "channels", label: "Channels", singular: "channel", icon: Tv },
+  {
+    kind: "categories",
+    label: "Categories",
+    singular: "category",
+    icon: FolderKanban,
+  },
 ];
 
 export function ManageTaxonomyModal({
@@ -162,9 +183,12 @@ export function ManageTaxonomyModal({
                   onClick={() => void handlePrune(undefined)}
                   disabled={isBusy}
                 >
-                  {busyKey === "prune:all"
-                    ? "Deleting…"
-                    : `Delete All Unused (${totalUnusedCount})`}
+                  <Icon icon={Trash2} size="0.9em" />
+                  <span>
+                    {busyKey === "prune:all"
+                      ? "Deleting…"
+                      : `Delete All Unused (${totalUnusedCount})`}
+                  </span>
                 </button>
               )}
             </div>
@@ -199,6 +223,7 @@ export function ManageTaxonomyModal({
                     setError(null);
                   }}
                 >
+                  <Icon icon={tab.icon} size="0.95em" />
                   <span>{tab.label}</span>
                   <span className="manage-taxonomy__tab-count">
                     {taxonomy[tab.kind].length}
@@ -210,6 +235,11 @@ export function ManageTaxonomyModal({
 
           <div className="manage-taxonomy__toolbar">
             <div className="manage-taxonomy__search-wrap">
+              <Icon
+                icon={Search}
+                size="0.95em"
+                className="manage-taxonomy__search-icon"
+              />
               <input
                 type="search"
                 className="manage-taxonomy__search"
@@ -225,7 +255,7 @@ export function ManageTaxonomyModal({
                   onClick={() => setSearch("")}
                   aria-label="Clear filter"
                 >
-                  ×
+                  <Icon icon={X} size="0.95em" />
                 </button>
               )}
             </div>
@@ -236,9 +266,12 @@ export function ManageTaxonomyModal({
                 onClick={() => void handlePrune(activeTab)}
                 disabled={isBusy}
               >
-                {busyKey === `prune:${activeTab}`
-                  ? "Deleting…"
-                  : `Delete Unused (${activeUnusedIds.length})`}
+                <Icon icon={Trash2} size="0.9em" />
+                <span>
+                  {busyKey === `prune:${activeTab}`
+                    ? "Deleting…"
+                    : `Delete Unused (${activeUnusedIds.length})`}
+                </span>
               </button>
             )}
           </div>
@@ -282,7 +315,8 @@ export function ManageTaxonomyModal({
                       onClick={() => handleRequestDelete(activeTab, item)}
                       disabled={isBusy}
                     >
-                      {deletingThis ? "Deleting…" : "Delete"}
+                      <Icon icon={Trash2} size="0.9em" />
+                      <span>{deletingThis ? "Deleting…" : "Delete"}</span>
                     </button>
                   </li>
                 );
@@ -323,7 +357,8 @@ export function ManageTaxonomyModal({
               }}
               disabled={isBusy}
             >
-              {isBusy ? "Deleting…" : "Delete"}
+              <Icon icon={Trash2} size="0.9em" />
+              <span>{isBusy ? "Deleting…" : "Delete"}</span>
             </button>
           </>
         }

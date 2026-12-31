@@ -15,6 +15,7 @@ import type {
   SiblingOrderControls,
   VideoItem,
 } from "../types/models";
+import { OVERLAY_EXIT_MS, usePresence } from "../hooks/usePresence";
 import { Icon } from "./Icon";
 import {
   QuickEditPopover,
@@ -113,6 +114,10 @@ export function VideoCard({
   }>({ overflowing: false, hiddenCount: 0 });
   const [pillsPopoverAnchor, setPillsPopoverAnchor] =
     useState<PillPopoverAnchor | null>(null);
+  const pillsPopoverPresence = usePresence(
+    pillsPopoverAnchor !== null,
+    OVERLAY_EXIT_MS
+  );
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
@@ -690,11 +695,11 @@ export function VideoCard({
         )}
       </div>
     </article>
-    {pillsPopoverAnchor &&
+    {pillsPopoverPresence.rendered &&
       createPortal(
         <div
           ref={pillsPopoverRef}
-          className="video-card-pills-popover"
+          className={`video-card-pills-popover${pillsPopoverPresence.phase === "open" && pillsPopoverAnchor ? " video-card-pills-popover--open" : ""}${!pillsPopoverAnchor || pillsPopoverPresence.phase === "exiting" ? " video-card-pills-popover--exiting" : ""}`}
           style={{
             left: `${pillsPopoverCoords.left}px`,
             top: `${pillsPopoverCoords.top}px`,
@@ -702,6 +707,11 @@ export function VideoCard({
           }}
           role="dialog"
           aria-label={`All metadata for ${video.title}`}
+          aria-hidden={
+            !pillsPopoverAnchor || pillsPopoverPresence.phase === "exiting"
+              ? "true"
+              : undefined
+          }
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {

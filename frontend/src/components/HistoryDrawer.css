@@ -11,17 +11,32 @@
   gap: var(--space-2);
 }
 
-.history-drawer__search {
-  flex: 1;
+.history-drawer__search-wrap {
+  position: relative;
+  flex: 1 1 14rem;
   min-width: 12rem;
+}
+
+.history-drawer__search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--control-padding-x);
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.history-drawer__search {
+  width: 100%;
   min-height: var(--btn-min-height);
-  padding: var(--control-padding-y) var(--control-padding-x);
+  padding: var(--control-padding-y) var(--control-padding-x) var(--control-padding-y) 2.25em;
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
   color: var(--color-text);
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .history-drawer__search:focus {
@@ -69,12 +84,20 @@
 
 .history-item {
   display: grid;
-  grid-template-columns: 112px 1fr;
+  grid-template-columns: 112px minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-2);
+  padding: var(--space-3);
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.history-item:hover {
+  border-color: var(--color-border-hover);
+  background-color: var(--color-surface-hover);
 }
 
 .history-item__thumb-wrap {
@@ -129,19 +152,29 @@
 }
 
 .history-item__remove {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 1.75em;
+  min-height: 1.75em;
   background: transparent;
-  border: 0;
-  padding: 0.15em 0.35em;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 0;
   color: var(--color-text-muted);
   cursor: pointer;
   font-size: var(--text-base);
   line-height: 1;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .history-item__remove:hover:not(:disabled) {
+  background-color: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
   color: var(--color-danger-text);
 }
 
