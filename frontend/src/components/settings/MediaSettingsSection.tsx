@@ -56,6 +56,7 @@ const QUALITY_OPTIONS: readonly {
 export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
   const { settings, updateSettings, saving } = useSettings();
   const { startPreviews } = useBackgroundActivity();
+  const previewsEnabled = settings["media.previews_enabled"];
   const hardwareAccel = settings["media.hardware_accel"];
   const previewQuality = settings["media.preview_quality"];
 
@@ -141,6 +142,30 @@ export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
 
   return (
     <div className="settings-section">
+      <div className="settings-card">
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={previewsEnabled}
+            disabled={saving}
+            onChange={(event) =>
+              void updateSettings({
+                "media.previews_enabled": event.target.checked,
+              })
+            }
+          />
+          <div>
+            <span className="settings-toggle__title">
+              Generate hover previews
+            </span>
+            <span className="settings-toggle__desc">
+              Allow generating muted hover previews and show post-scan prompts
+              when new videos are added. Existing cached previews are kept.
+            </span>
+          </div>
+        </label>
+      </div>
+
       <div className="settings-card">
         <div className="settings-card__header-row">
           <div>
@@ -317,7 +342,12 @@ export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
             <button
               type="button"
               className="btn btn--secondary btn--sm"
-              disabled={regenBusy || selectedLibraryId === null}
+              disabled={!previewsEnabled || regenBusy || selectedLibraryId === null}
+              title={
+                !previewsEnabled
+                  ? "Hover preview generation is disabled. Turn on Generate hover previews above to enable."
+                  : undefined
+              }
               onClick={() => void handleRegenerate()}
             >
               {regenBusy ? "Queueing…" : "Regenerate Previews"}

@@ -942,3 +942,62 @@ def test_single_video_preview_regenerate_cancels_active_queue_job(tmp_path: Path
     finally:
         block.set()
         queue.shutdown()
+
+
+def test_previews_disabled_setting_blocks_start_and_regenerate_preserves_cache(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "mytube.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    lib = create_library(db_path, name="OptOut", folders=[str(tmp_path / "clips")])
+    vid = _seed_video(db_path, lib.id, tmp_path / "clips", "cached.mp4", duration=60.0)
+    cached_file = cache_dir / str(lib.id) / "previews" / f"{vid}.mp4"
+    cached_file.parent.mkdir(parents=True, exist_ok=True)
+    cached_file.write_bytes(b"EXISTING_MP4_PREVIEW")
+    set_video_preview_ready(
+        db_path,
+        library_id=lib.id,
+        video_id=vid,
+        preview_path=f"{lib.id}/previews/{vid}.mp4",
+    )
+
+    processor = FakePreviewProcessor()
+    app = create_app(db_path=db_path, cache_dir=cache_dir, media_processor=processor)
+    with TestClient(app) as client:
+        r_off = client.patch(
+            "/api/settings",
+            json={"settings": {"media.previews_enabled": False}},
+        )
+        assert r_off.status_code == 200
+        assert r_off.json()["settings"]["media.previews_enabled"] is False
+
+        r_start = client.post(f"/api/libraries/{lib.id}/previews/start")
+        assert r_start.status_code == 409
+        assert r_start.json()["detail"]["code"] == "previews_disabled"
+
+        r_regen = client.post(
+            f"/api/libraries/{lib.id}/videos/{vid}/preview/regenerate",
+            json={"randomize": False},
+        )
+        assert r_regen.status_code == 409
+        assert r_regen.json()["detail"]["code"] == "previews_disabled"
+        assert processor.calls == []
+
+        # Existing cached preview stays intact and readable.
+        assert cached_file.is_file()
+        assert cached_file.read_bytes() == b"EXISTING_MP4_PREVIEW"
+        video_data = client.get(f"/api/libraries/{lib.id}/videos/{vid}").json()
+        assert video_data["preview_status"] == "ready"
+        assert video_data["preview_url"] is not None
+        assert client.get(video_data["preview_url"]).content == b"EXISTING_MP4_PREVIEW"
+
+        # Re-enabling allows starting previews again.
+        client.patch(
+            "/api/settings",
+            json={"settings": {"media.previews_enabled": True}},
+        )
+        r_re_enabled = client.post(f"/api/libraries/{lib.id}/previews/start")
+        assert r_re_enabled.status_code == 202
+        assert app.state.preview_queue.wait_for_idle(lib.id, timeout=5.0)

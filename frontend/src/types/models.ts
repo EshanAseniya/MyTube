@@ -345,6 +345,7 @@ export interface AppSettings {
   "player.window_width": number;
   "player.window_height": number;
   "player.double_click_pause": boolean;
+  "media.previews_enabled": boolean;
   "media.hardware_accel": HardwareAccelMode;
   "media.preview_quality": PreviewQuality;
 }

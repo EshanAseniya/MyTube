@@ -217,6 +217,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_get.json()["settings"]["app.window_width"] == 1280
         assert r_get.json()["settings"]["app.window_height"] == 800
         assert r_get.json()["settings"]["app.start_on_login"] is False
+        assert r_get.json()["settings"]["media.previews_enabled"] is True
         assert r_get.json()["settings"]["media.hardware_accel"] == "auto"
         assert r_get.json()["settings"]["media.preview_quality"] == "high"
 
@@ -238,6 +239,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
                     "playback.default_click_action": "resume",
                     "player.window_width": 1280,
                     "player.window_height": 720,
+                    "media.previews_enabled": False,
                     "media.hardware_accel": "cpu",
                     "media.preview_quality": "ultra",
                 }
@@ -254,12 +256,15 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert updated["playback.default_click_action"] == "resume"
         assert updated["player.window_width"] == 1280
         assert updated["player.window_height"] == 720
+        assert updated["media.previews_enabled"] is False
         assert updated["media.hardware_accel"] == "cpu"
         assert updated["media.preview_quality"] == "ultra"
 
         # Invalid patches must fail atomically (422) with zero partial writes.
         invalid_cases = [
             {"unknown.key": True},
+            {"media.previews_enabled": "yes"},
+            {"media.previews_enabled": 0},
             {"media.hardware_accel": "nvenc"},
             {"media.hardware_accel": True},
             {"media.preview_quality": "4k"},
@@ -346,6 +351,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
                     "appearance.reduce_motion",
                     "app.window_width",
                     "app.window_height",
+                    "media.previews_enabled",
                 ]
             },
         )
@@ -355,6 +361,7 @@ def test_settings_api_defaults_persistence_validation_and_reset(tmp_path: Path) 
         assert r_reset_one.json()["settings"]["appearance.reduce_motion"] is False
         assert r_reset_one.json()["settings"]["app.window_width"] == 1280
         assert r_reset_one.json()["settings"]["app.window_height"] == 800
+        assert r_reset_one.json()["settings"]["media.previews_enabled"] is True
         assert r_reset_one.json()["settings"]["appearance.theme"] == "light"
 
         # Full reset restores all keys to defaults.

@@ -133,6 +133,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         value_type="bool",
         description="Enable double-click to pause/play in mpv via managed input.conf.",
     ),
+    "media.previews_enabled": SettingSpec(
+        key="media.previews_enabled",
+        default=True,
+        value_type="bool",
+        description="Allow generating muted hover previews across the app.",
+    ),
     "media.hardware_accel": SettingSpec(
         key="media.hardware_accel",
         default="auto",

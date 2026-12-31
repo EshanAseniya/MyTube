@@ -10,11 +10,14 @@ import {
   Power,
   RotateCw,
   Settings,
+  Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import {
   useBackgroundActivity,
   type BackgroundTask,
+  type PreviewPrompt,
 } from "../hooks/useBackgroundActivity";
 import { useSettings } from "../hooks/useSettings";
 import { nextTheme } from "../themes/registry";
@@ -63,7 +66,12 @@ export function Sidebar({
   onRequestQuit,
 }: SidebarProps) {
   const { settings, updateSettings } = useSettings();
-  const { activeTasks } = useBackgroundActivity();
+  const {
+    activeTasks,
+    previewPrompts,
+    triggerPromptPreviews,
+    dismissPreviewPrompt,
+  } = useBackgroundActivity();
   const collapsed = settings["appearance.sidebar_collapsed"];
   const theme = settings["appearance.theme"];
   const [draggedLibraryId, setDraggedLibraryId] = useState<number | null>(null);
@@ -208,6 +216,14 @@ export function Sidebar({
   function findTaskLibrary(task: BackgroundTask): Library | undefined {
     if (task.libraryId === null) return undefined;
     return libraries.find((lib) => lib.id === task.libraryId);
+  }
+
+  function formatPromptText(prompt: PreviewPrompt): string {
+    return `${prompt.addedCount} new video${prompt.addedCount === 1 ? "" : "s"} scanned`;
+  }
+
+  function formatPromptTooltip(prompt: PreviewPrompt): string {
+    return `${prompt.libraryName}: ${formatPromptText(prompt)} (${prompt.pendingCount} pending preview${prompt.pendingCount === 1 ? "" : "s"})`;
   }
 
   const hasRunningTask = activeTasks.some((task) => task.status === "running");
@@ -363,6 +379,87 @@ export function Sidebar({
           {!collapsed && <span className="sidebar__label">Settings</span>}
         </button>
       </nav>
+
+      {previewPrompts.length > 0 && (
+        <section
+          className={`sidebar__prompts${collapsed ? " sidebar__prompts--collapsed" : ""}`}
+          aria-label="Hover preview suggestions"
+        >
+          {collapsed ? (
+            <button
+              type="button"
+              className="sidebar__prompt-mini"
+              onClick={() =>
+                void updateSettings({ "appearance.sidebar_collapsed": false })
+              }
+              title={
+                previewPrompts.map(formatPromptTooltip).join("\n") +
+                "\nClick to expand and generate previews."
+              }
+              aria-label={`Hover previews ready for ${previewPrompts.length} ${previewPrompts.length === 1 ? "library" : "libraries"}. Click to expand sidebar.`}
+            >
+              <Icon icon={Sparkles} size="1.05em" />
+              <span className="sidebar__prompt-mini-count">
+                {previewPrompts.length}
+              </span>
+            </button>
+          ) : (
+            <div className="sidebar__prompt-list">
+              {previewPrompts.map((prompt) => {
+                const targetLib = libraries.find(
+                  (lib) => lib.id === prompt.libraryId
+                );
+                return (
+                  <div key={prompt.libraryId} className="sidebar__prompt-card">
+                    <div className="sidebar__prompt-header">
+                      <button
+                        type="button"
+                        className="sidebar__prompt-lib"
+                        disabled={!targetLib}
+                        onClick={() => {
+                          if (targetLib) {
+                            onSelectLibrary(targetLib);
+                          }
+                        }}
+                        title={`Open ${prompt.libraryName}`}
+                      >
+                        {prompt.libraryName}
+                      </button>
+                      <button
+                        type="button"
+                        className="sidebar__prompt-dismiss"
+                        onClick={() => dismissPreviewPrompt(prompt.libraryId)}
+                        aria-label={`Dismiss preview prompt for ${prompt.libraryName}`}
+                        title="Dismiss"
+                      >
+                        <Icon icon={X} size="0.9em" />
+                      </button>
+                    </div>
+                    <p className="sidebar__prompt-text">
+                      {formatPromptText(prompt)}
+                    </p>
+                    <div className="sidebar__prompt-actions">
+                      <button
+                        type="button"
+                        className="sidebar__prompt-btn sidebar__prompt-btn--primary"
+                        onClick={() => {
+                          void triggerPromptPreviews(prompt.libraryId).catch(
+                            () => {
+                              // Error is surfaced inside PreviewQueueBar / LibraryView.
+                            }
+                          );
+                        }}
+                      >
+                        Generate Previews
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {activeTasks.length > 0 && (
         <section

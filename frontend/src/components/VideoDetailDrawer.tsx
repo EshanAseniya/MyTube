@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { createTaxonomyItem } from "../api/taxonomy";
 import { regenerateVideoPreview, updateVideo } from "../api/videos";
+import { useSettings } from "../hooks/useSettings";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { ThumbnailPicker } from "./ThumbnailPicker";
@@ -80,6 +81,8 @@ export function VideoDetailDrawer({
   onFilterChannel,
   onFilterCategory,
 }: VideoDetailDrawerProps) {
+  const { settings } = useSettings();
+  const previewsEnabled = settings["media.previews_enabled"];
   const [titleDraft, setTitleDraft] = useState(video.title);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,7 +412,16 @@ export function VideoDetailDrawer({
                   <button
                     type="button"
                     className="btn btn--secondary btn--sm"
-                    disabled={video.is_missing || regeneratingMode !== null}
+                    disabled={
+                      !previewsEnabled ||
+                      video.is_missing ||
+                      regeneratingMode !== null
+                    }
+                    title={
+                      !previewsEnabled
+                        ? "Hover preview generation is disabled in Settings → Media / Previews"
+                        : undefined
+                    }
                     onClick={() => void handleRegeneratePreview(false)}
                   >
                     <Icon
@@ -427,14 +439,17 @@ export function VideoDetailDrawer({
                     type="button"
                     className="btn btn--secondary btn--sm"
                     disabled={
+                      !previewsEnabled ||
                       isShortClip ||
                       video.is_missing ||
                       regeneratingMode !== null
                     }
                     title={
-                      isShortClip
-                        ? "Short clips (6s or less) already use a continuous preview"
-                        : "Generate a new hover preview from 5 random moments"
+                      !previewsEnabled
+                        ? "Hover preview generation is disabled in Settings → Media / Previews"
+                        : isShortClip
+                          ? "Short clips (6s or less) already use a continuous preview"
+                          : "Generate a new hover preview from 5 random moments"
                     }
                     onClick={() => void handleRegeneratePreview(true)}
                   >

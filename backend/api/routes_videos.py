@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from backend.db.libraries_repo import get_library
+from backend.db.settings_repo import get_setting
 from backend.db.videos_repo import (
     UNSET,
     BulkMode,
@@ -483,6 +484,14 @@ def build_videos_router(
         payload: PreviewRegenerateIn | None = None,
     ) -> VideoOut:
         _require_library(library_id)
+        if not bool(get_setting(db_path, "media.previews_enabled")):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "previews_disabled",
+                    "message": "Hover preview generation is disabled in Settings.",
+                },
+            )
         if preview_queue is None:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

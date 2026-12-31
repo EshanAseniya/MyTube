@@ -16,6 +16,7 @@ import {
   startPreviewQueue,
 } from "../api/previews";
 import { getScanStatus, startLibraryScan } from "../api/videos";
+import { useSettings } from "./useSettings";
 import type {
   Library,
   PreviewQueueStatus,
@@ -42,6 +43,13 @@ export interface BackgroundTask {
   detail?: string;
 }
 
+export interface PreviewPrompt {
+  libraryId: number;
+  libraryName: string;
+  addedCount: number;
+  pendingCount: number;
+}
+
 interface LibraryActivityEventState {
   scanRevision: number;
   previewRevision: number;
@@ -50,6 +58,7 @@ interface LibraryActivityEventState {
 interface BackgroundActivityContextValue {
   activeTasks: BackgroundTask[];
   hasActiveTasks: boolean;
+  previewPrompts: PreviewPrompt[];
   getScanStatusForLibrary: (libraryId: number) => ScanStatus | null;
   getScanErrorForLibrary: (libraryId: number) => string | null;
   getPreviewStatusForLibrary: (libraryId: number) => PreviewQueueStatus | null;
@@ -71,6 +80,8 @@ interface BackgroundActivityContextValue {
   pausePreviews: (libraryId: number) => Promise<PreviewQueueStatus>;
   resumePreviews: (libraryId: number) => Promise<PreviewQueueStatus>;
   cancelPreviews: (libraryId: number) => Promise<PreviewQueueStatus>;
+  triggerPromptPreviews: (libraryId: number) => Promise<PreviewQueueStatus>;
+  dismissPreviewPrompt: (libraryId: number) => void;
   clearLibraryErrors: (libraryId: number) => void;
   registerTask: (task: BackgroundTask) => void;
   unregisterTask: (taskId: string) => void;
@@ -155,6 +166,9 @@ export function BackgroundActivityProvider({
   onLibrariesChanged,
   children,
 }: BackgroundActivityProviderProps) {
+  const { settings } = useSettings();
+  const previewsEnabled = settings["media.previews_enabled"];
+
   const [scanByLibrary, setScanByLibrary] = useState<
     Record<number, ScanStatus>
   >({});
@@ -167,6 +181,9 @@ export function BackgroundActivityProvider({
   const [previewErrorByLibrary, setPreviewErrorByLibrary] = useState<
     Record<number, string | null>
   >({});
+  const [previewPromptByLibrary, setPreviewPromptByLibrary] = useState<
+    Record<number, PreviewPrompt>
+  >({});
   const [eventsByLibrary, setEventsByLibrary] = useState<
     Record<number, LibraryActivityEventState>
   >({});
@@ -176,11 +193,74 @@ export function BackgroundActivityProvider({
 
   const onLibrariesChangedRef = useRef(onLibrariesChanged);
   onLibrariesChangedRef.current = onLibrariesChanged;
+  const previewsEnabledRef = useRef(previewsEnabled);
+  previewsEnabledRef.current = previewsEnabled;
+  const librariesRef = useRef(libraries);
+  librariesRef.current = libraries;
 
   const scanInFlightRef = useRef<Set<number>>(new Set());
   const previewInFlightRef = useRef<Set<number>>(new Set());
   const lastPreviewReadyRef = useRef<Record<number, number>>({});
   const hadLibrariesRef = useRef(false);
+
+  const dismissPreviewPrompt = useCallback((libraryId: number) => {
+    setPreviewPromptByLibrary((prev) => {
+      if (!(libraryId in prev)) return prev;
+      const next = { ...prev };
+      delete next[libraryId];
+      return next;
+    });
+  }, []);
+
+  const maybeEmitPreviewPrompt = useCallback(
+    (
+      libraryId: number,
+      scanResult: ScanStatus,
+      previewNext: PreviewQueueStatus
+    ) => {
+      if (
+        !previewsEnabledRef.current ||
+        scanResult.state !== "completed" ||
+        scanResult.added < 1
+      ) {
+        return;
+      }
+      if (previewNext.state === "running" || previewNext.state === "paused") {
+        dismissPreviewPrompt(libraryId);
+        return;
+      }
+      const pendingCount = Math.max(
+        0,
+        previewNext.total_videos - previewNext.ready_videos
+      );
+      if (pendingCount <= 0) {
+        dismissPreviewPrompt(libraryId);
+        return;
+      }
+      const libraryName =
+        librariesRef.current.find((lib) => lib.id === libraryId)?.name ??
+        `Library #${libraryId}`;
+      setPreviewPromptByLibrary((prev) => ({
+        ...prev,
+        [libraryId]: {
+          libraryId,
+          libraryName,
+          addedCount: scanResult.added,
+          pendingCount,
+        },
+      }));
+    },
+    [dismissPreviewPrompt]
+  );
+
+  // Immediately clear all pending preview prompts when hover preview generation is turned off.
+  useEffect(() => {
+    if (!previewsEnabled) {
+      setPreviewPromptByLibrary((prev) =>
+        Object.keys(prev).length === 0 ? prev : {}
+      );
+    }
+  }, [previewsEnabled]);
 
   const bumpLibraryEvent = useCallback(
     (libraryId: number, field: keyof LibraryActivityEventState) => {
@@ -235,23 +315,49 @@ export function BackgroundActivityProvider({
       }
       return changed ? next : prev;
     });
+
+    setPreviewPromptByLibrary((prev) => {
+      let changed = false;
+      const next: Record<number, PreviewPrompt> = {};
+      for (const [key, value] of Object.entries(prev)) {
+        const id = Number(key);
+        if (validIds.has(id)) {
+          next[id] = value;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
   }, [libraries]);
 
-  const refreshLibraryActivity = useCallback(async (libraryId: number) => {
-    const [scanResult, previewResult] = await Promise.allSettled([
-      getScanStatus(libraryId),
-      getPreviewQueueStatus(libraryId),
-    ]);
+  const refreshLibraryActivity = useCallback(
+    async (libraryId: number) => {
+      const [scanResult, previewResult] = await Promise.allSettled([
+        getScanStatus(libraryId),
+        getPreviewQueueStatus(libraryId),
+      ]);
 
-    if (scanResult.status === "fulfilled") {
-      setScanByLibrary((prev) => ({ ...prev, [libraryId]: scanResult.value }));
-    }
-    if (previewResult.status === "fulfilled") {
-      const nextPreview = previewResult.value;
-      lastPreviewReadyRef.current[libraryId] = nextPreview.ready_videos;
-      setPreviewByLibrary((prev) => ({ ...prev, [libraryId]: nextPreview }));
-    }
-  }, []);
+      if (scanResult.status === "fulfilled") {
+        setScanByLibrary((prev) => ({
+          ...prev,
+          [libraryId]: scanResult.value,
+        }));
+      }
+      if (previewResult.status === "fulfilled") {
+        const nextPreview = previewResult.value;
+        lastPreviewReadyRef.current[libraryId] = nextPreview.ready_videos;
+        setPreviewByLibrary((prev) => ({ ...prev, [libraryId]: nextPreview }));
+        if (
+          nextPreview.state === "running" ||
+          nextPreview.state === "paused"
+        ) {
+          dismissPreviewPrompt(libraryId);
+        }
+      }
+    },
+    [dismissPreviewPrompt]
+  );
 
   const runningScanIdsKey = useMemo(() => {
     const ids: number[] = [];
@@ -301,6 +407,7 @@ export function BackgroundActivityProvider({
                     ...prev,
                     [libraryId]: previewNext,
                   }));
+                  maybeEmitPreviewPrompt(libraryId, next, previewNext);
                 })
                 .catch(() => {
                   // Non-fatal follow-up lookup.
@@ -323,7 +430,7 @@ export function BackgroundActivityProvider({
     }, SCAN_POLL_MS);
 
     return () => window.clearInterval(timer);
-  }, [runningScanIdsKey, bumpLibraryEvent]);
+  }, [runningScanIdsKey, bumpLibraryEvent, maybeEmitPreviewPrompt]);
 
   // Single centralized preview poller — runs only while at least one preview queue is running.
   useEffect(() => {
@@ -380,6 +487,7 @@ export function BackgroundActivityProvider({
                 ...prev,
                 [libraryId]: previewNext,
               }));
+              maybeEmitPreviewPrompt(libraryId, started, previewNext);
             })
             .catch(() => {});
         }
@@ -391,7 +499,7 @@ export function BackgroundActivityProvider({
         throw err;
       }
     },
-    [bumpLibraryEvent]
+    [bumpLibraryEvent, maybeEmitPreviewPrompt]
   );
 
   const patchScanStatus = useCallback(
@@ -441,15 +549,26 @@ export function BackgroundActivityProvider({
   );
 
   const startPreviews = useCallback(
-    (libraryId: number, payload?: PreviewStartPayload) =>
-      runPreviewMutation(
+    async (libraryId: number, payload?: PreviewStartPayload) => {
+      const next = await runPreviewMutation(
         libraryId,
         () => startPreviewQueue(libraryId, payload),
         payload?.force
           ? "Failed to regenerate hover previews"
           : "Failed to start hover preview generation"
-      ),
-    [runPreviewMutation]
+      );
+      dismissPreviewPrompt(libraryId);
+      return next;
+    },
+    [runPreviewMutation, dismissPreviewPrompt]
+  );
+
+  const triggerPromptPreviews = useCallback(
+    async (libraryId: number) => {
+      dismissPreviewPrompt(libraryId);
+      return startPreviews(libraryId);
+    },
+    [dismissPreviewPrompt, startPreviews]
   );
 
   const pausePreviews = useCallback(
@@ -549,6 +668,17 @@ export function BackgroundActivityProvider({
     return tasks;
   }, [scanByLibrary, previewByLibrary, customTasks, libraryNameById]);
 
+  const previewPrompts = useMemo<PreviewPrompt[]>(() => {
+    if (!previewsEnabled) return [];
+    const prompts = Object.values(previewPromptByLibrary).map((prompt) => ({
+      ...prompt,
+      libraryName:
+        libraryNameById.get(prompt.libraryId) ?? prompt.libraryName,
+    }));
+    prompts.sort((a, b) => a.libraryName.localeCompare(b.libraryName));
+    return prompts;
+  }, [previewsEnabled, previewPromptByLibrary, libraryNameById]);
+
   const getScanStatusForLibrary = useCallback(
     (libraryId: number) => scanByLibrary[libraryId] ?? null,
     [scanByLibrary]
@@ -578,6 +708,7 @@ export function BackgroundActivityProvider({
     () => ({
       activeTasks,
       hasActiveTasks: activeTasks.length > 0,
+      previewPrompts,
       getScanStatusForLibrary,
       getScanErrorForLibrary,
       getPreviewStatusForLibrary,
@@ -590,12 +721,15 @@ export function BackgroundActivityProvider({
       pausePreviews,
       resumePreviews,
       cancelPreviews,
+      triggerPromptPreviews,
+      dismissPreviewPrompt,
       clearLibraryErrors,
       registerTask,
       unregisterTask,
     }),
     [
       activeTasks,
+      previewPrompts,
       getScanStatusForLibrary,
       getScanErrorForLibrary,
       getPreviewStatusForLibrary,
@@ -608,6 +742,8 @@ export function BackgroundActivityProvider({
       pausePreviews,
       resumePreviews,
       cancelPreviews,
+      triggerPromptPreviews,
+      dismissPreviewPrompt,
       clearLibraryErrors,
       registerTask,
       unregisterTask,

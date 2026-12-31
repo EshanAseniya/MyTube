@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { pickFolder } from "../api/system";
+import { useSettings } from "../hooks/useSettings";
 import type { Library, LibraryCreatePayload } from "../types/models";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -34,6 +35,8 @@ export function LibraryModal({
   onCleanUpMissing,
   regeneratingPreviews = false,
 }: LibraryModalProps) {
+  const { settings } = useSettings();
+  const previewsEnabled = settings["media.previews_enabled"];
   const formId = useId();
   const [name, setName] = useState(initialLibrary?.name ?? "");
   const [folders, setFolders] = useState<string[]>(
@@ -352,11 +355,18 @@ export function LibraryModal({
                   type="button"
                   className="btn btn--secondary btn--sm"
                   onClick={() => void onRegeneratePreviews()}
-                  disabled={busy || regeneratingPreviews || videoCount === 0}
-                  title={
+                  disabled={
+                    !previewsEnabled ||
+                    busy ||
+                    regeneratingPreviews ||
                     videoCount === 0
-                      ? "Scan videos before regenerating hover previews"
-                      : "Re-encode all hover previews in the background"
+                  }
+                  title={
+                    !previewsEnabled
+                      ? "Hover preview generation is disabled in Settings → Media / Previews"
+                      : videoCount === 0
+                        ? "Scan videos before regenerating hover previews"
+                        : "Re-encode all hover previews in the background"
                   }
                 >
                   <Icon
