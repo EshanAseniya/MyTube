@@ -26,6 +26,12 @@ frontend/dist/
 frontend/tsconfig.tsbuildinfo
 *.log
 
+# Packaging / Build outputs
+build/
+dist/
+src-tauri/target/
+src-tauri/resources/
+
 # Worker / OS
 .worker/
 Thumbs.db
