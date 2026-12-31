@@ -10,6 +10,7 @@ import {
 import { BinaryStatusBanner } from "./components/BinaryStatusBanner";
 import { LibraryModal } from "./components/LibraryModal";
 import { Sidebar, type AppView } from "./components/Sidebar";
+import { BackgroundActivityProvider } from "./hooks/useBackgroundActivity";
 import { useSettings } from "./hooks/useSettings";
 import {
   flushAppWindowSize,
@@ -491,6 +492,10 @@ export function App() {
   }
 
   return (
+    <BackgroundActivityProvider
+      libraries={libraries}
+      onLibrariesChanged={loadLibraries}
+    >
     <div className="app-shell">
       <Sidebar
         appName={appName}
@@ -697,5 +702,6 @@ export function App() {
         </div>
       )}
     </div>
+    </BackgroundActivityProvider>
   );
 }

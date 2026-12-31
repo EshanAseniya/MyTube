@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { startPreviewQueue } from "../../api/previews";
 import { getEncoderStatus } from "../../api/settings";
+import { useBackgroundActivity } from "../../hooks/useBackgroundActivity";
 import { useSettings } from "../../hooks/useSettings";
 import type {
   EncoderStatus,
@@ -55,6 +55,7 @@ const QUALITY_OPTIONS: readonly {
 
 export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
   const { settings, updateSettings, saving } = useSettings();
+  const { startPreviews } = useBackgroundActivity();
   const hardwareAccel = settings["media.hardware_accel"];
   const previewQuality = settings["media.preview_quality"];
 
@@ -117,7 +118,7 @@ export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
     setRegenError(null);
     setRegenMessage(null);
     try {
-      const status = await startPreviewQueue(selectedLibraryId, {
+      const status = await startPreviews(selectedLibraryId, {
         force: true,
       });
       const libName =

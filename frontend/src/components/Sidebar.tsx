@@ -1,4 +1,8 @@
 import { useRef, useState, type DragEvent } from "react";
+import {
+  useBackgroundActivity,
+  type BackgroundTask,
+} from "../hooks/useBackgroundActivity";
 import { useSettings } from "../hooks/useSettings";
 import { nextTheme } from "../themes/registry";
 import type { Library } from "../types/models";
@@ -45,6 +49,7 @@ export function Sidebar({
   onRequestQuit,
 }: SidebarProps) {
   const { settings, updateSettings } = useSettings();
+  const { activeTasks } = useBackgroundActivity();
   const collapsed = settings["appearance.sidebar_collapsed"];
   const theme = settings["appearance.theme"];
   const [draggedLibraryId, setDraggedLibraryId] = useState<number | null>(null);
@@ -158,6 +163,44 @@ export function Sidebar({
   function handleToggleTheme() {
     void updateSettings({ "appearance.theme": nextTheme(theme) });
   }
+
+  function formatTaskMetric(task: BackgroundTask): string {
+    if (task.status === "paused") return "Paused";
+    if (task.percent !== null) return `${task.percent}%`;
+    if (task.total > 0) return `${task.completed}/${task.total}`;
+    return "…";
+  }
+
+  function formatTaskTooltip(task: BackgroundTask): string {
+    const parts: string[] = [task.label];
+    if (task.libraryName) {
+      parts.push(task.libraryName);
+    }
+    if (task.total > 0) {
+      const progress =
+        task.percent !== null
+          ? `${task.completed}/${task.total} (${task.percent}%)`
+          : `${task.completed}/${task.total}`;
+      parts.push(progress);
+    } else if (task.status === "paused") {
+      parts.push("Paused");
+    }
+    if (task.detail) {
+      parts.push(task.detail);
+    }
+    return parts.join(" — ");
+  }
+
+  function findTaskLibrary(task: BackgroundTask): Library | undefined {
+    if (task.libraryId === null) return undefined;
+    return libraries.find((lib) => lib.id === task.libraryId);
+  }
+
+  const hasRunningTask = activeTasks.some((task) => task.status === "running");
+  const primaryTask = activeTasks[0] ?? null;
+  const primaryTaskLibrary = primaryTask
+    ? findTaskLibrary(primaryTask)
+    : undefined;
 
   return (
     <aside
@@ -303,6 +346,113 @@ export function Sidebar({
           {!collapsed && <span className="sidebar__label">Settings</span>}
         </button>
       </nav>
+
+      {activeTasks.length > 0 && (
+        <section
+          className={`sidebar__activity${collapsed ? " sidebar__activity--collapsed" : ""}`}
+          aria-label="Background activity"
+        >
+          {collapsed && primaryTask ? (
+            <button
+              type="button"
+              className="sidebar__activity-mini"
+              disabled={!primaryTaskLibrary}
+              onClick={() => {
+                if (primaryTaskLibrary) {
+                  onSelectLibrary(primaryTaskLibrary);
+                }
+              }}
+              title={activeTasks.map(formatTaskTooltip).join("\n")}
+              aria-label={activeTasks.map(formatTaskTooltip).join("; ")}
+            >
+              <span
+                className={`sidebar__activity-dot${hasRunningTask ? " sidebar__activity-dot--running" : " sidebar__activity-dot--paused"}`}
+                aria-hidden="true"
+              />
+              <span className="sidebar__activity-mini-text">
+                {activeTasks.length > 1
+                  ? `${activeTasks.length}`
+                  : primaryTask.status === "paused"
+                    ? "❚❚"
+                    : primaryTask.percent !== null
+                      ? `${primaryTask.percent}%`
+                      : "…"}
+              </span>
+            </button>
+          ) : (
+            <>
+              <div className="sidebar__activity-header">
+                <span
+                  className={`sidebar__activity-dot${hasRunningTask ? " sidebar__activity-dot--running" : " sidebar__activity-dot--paused"}`}
+                  aria-hidden="true"
+                />
+                <span className="sidebar__activity-title">
+                  {activeTasks.length > 1
+                    ? `Activity (${activeTasks.length})`
+                    : "Activity"}
+                </span>
+              </div>
+              <div className="sidebar__activity-list">
+                {activeTasks.map((task) => {
+                  const targetLib = findTaskLibrary(task);
+                  const isPaused = task.status === "paused";
+                  const isIndeterminate =
+                    task.percent === null && task.status === "running";
+                  const fillWidth = isIndeterminate
+                    ? 35
+                    : (task.percent ?? 0);
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className="sidebar__activity-item"
+                      disabled={!targetLib}
+                      onClick={() => {
+                        if (targetLib) {
+                          onSelectLibrary(targetLib);
+                        }
+                      }}
+                      title={formatTaskTooltip(task)}
+                    >
+                      <span className="sidebar__activity-row">
+                        <span className="sidebar__activity-label">
+                          {task.label}
+                        </span>
+                        <span className="sidebar__activity-metric">
+                          {formatTaskMetric(task)}
+                        </span>
+                      </span>
+                      {(task.libraryName || task.total > 0) && (
+                        <span className="sidebar__activity-meta">
+                          {task.libraryName && (
+                            <span className="sidebar__activity-lib">
+                              {task.libraryName}
+                            </span>
+                          )}
+                          {task.total > 0 && (
+                            <span className="sidebar__activity-count">
+                              {task.completed}/{task.total}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <span
+                        className="sidebar__activity-track"
+                        aria-hidden="true"
+                      >
+                        <span
+                          className={`sidebar__activity-fill${isPaused ? " sidebar__activity-fill--paused" : ""}${isIndeterminate ? " sidebar__activity-fill--indeterminate" : ""}`}
+                          style={{ width: `${fillWidth}%` }}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       <div className="sidebar__footer">
         <button
