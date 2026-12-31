@@ -330,6 +330,21 @@ export interface EncoderStatus {
   active_label: string;
 }
 
+export interface OrphanedCacheStats {
+  orphan_file_count: number;
+  orphan_library_dir_count: number;
+  reclaimable_bytes: number;
+  skipped_active_libraries: number[];
+}
+
+export interface OrphanedCacheCleanupResponse {
+  deleted_file_count: number;
+  deleted_dir_count: number;
+  freed_bytes: number;
+  skipped_locked_count: number;
+  skipped_active_libraries: number[];
+}
+
 export interface AppSettings {
   "appearance.theme": "dark" | "light";
   "appearance.font_scale": number;

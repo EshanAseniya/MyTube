@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import time
@@ -1754,6 +1755,43 @@ class DeletedVideoCacheRef:
     video_id: int
     thumb_path: str | None
     preview_path: str | None
+
+
+@dataclass(frozen=True)
+class CacheReferenceSnapshot:
+    library_ids: frozenset[int]
+    refs_by_library: dict[int, frozenset[str]]
+
+
+def get_cache_reference_snapshot(db_path: Path) -> CacheReferenceSnapshot:
+    """Return active library IDs and normalized cache-relative paths referenced by videos."""
+    conn = connect(db_path)
+    try:
+        lib_rows = conn.execute("SELECT id FROM libraries").fetchall()
+        library_ids = frozenset(int(row["id"]) for row in lib_rows)
+
+        video_rows = conn.execute(
+            """
+            SELECT library_id, thumb_path, preview_path
+            FROM videos
+            WHERE thumb_path IS NOT NULL OR preview_path IS NOT NULL
+            """
+        ).fetchall()
+        refs: dict[int, set[str]] = {lid: set() for lid in library_ids}
+        for row in video_rows:
+            lid = int(row["library_id"])
+            bucket = refs.setdefault(lid, set())
+            for col in ("thumb_path", "preview_path"):
+                raw = row[col]
+                if raw:
+                    norm = str(raw).replace("\\", "/").lstrip("/")
+                    bucket.add(norm.lower() if os.name == "nt" else norm)
+        return CacheReferenceSnapshot(
+            library_ids=library_ids,
+            refs_by_library={lid: frozenset(paths) for lid, paths in refs.items()},
+        )
+    finally:
+        conn.close()
 
 
 def delete_video(

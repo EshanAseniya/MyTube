@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from backend.db.schema import connect
+from backend.db.videos_repo import DeletedVideoCacheRef
 
 ViewMode = Literal["flat", "folders"]
 VALID_VIEW_MODES: frozenset[str] = frozenset({"flat", "folders"})
@@ -259,9 +261,23 @@ def create_library(
         conn.close()
 
 
+def _path_key(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _is_under_folder(file_path_str: str, folder_path_str: str) -> bool:
+    file_norm = _path_key(file_path_str)
+    folder_norm = _path_key(folder_path_str)
+    if file_norm == folder_norm:
+        return True
+    sep = os.sep
+    prefix = folder_norm if folder_norm.endswith(sep) else folder_norm + sep
+    return file_norm.startswith(prefix)
+
+
 def _sync_folders(
     conn: sqlite3.Connection, library_id: int, folders: list[str], now: str
-) -> None:
+) -> list[DeletedVideoCacheRef]:
     desired = _dedupe_folders(folders)
     desired_by_key = {path.lower(): path for path in desired}
 
@@ -269,10 +285,76 @@ def _sync_folders(
         "SELECT id, path FROM library_folders WHERE library_id = ?",
         (library_id,),
     ).fetchall()
-    existing_by_key = {str(r["path"]).lower(): int(r["id"]) for r in existing_rows}
-
-    for key, folder_id in existing_by_key.items():
+    removed_folders: list[tuple[int, str]] = []
+    existing_by_key: dict[str, int] = {}
+    for row in existing_rows:
+        folder_id = int(row["id"])
+        folder_path = str(row["path"])
+        key = folder_path.lower()
+        existing_by_key[key] = folder_id
         if key not in desired_by_key:
+            removed_folders.append((folder_id, folder_path))
+
+    removed_refs: list[DeletedVideoCacheRef] = []
+    if removed_folders:
+        removed_ids = {folder_id for folder_id, _ in removed_folders}
+        removed_paths = [folder_path for _, folder_path in removed_folders]
+        remaining_paths = list(desired_by_key.values())
+
+        video_rows = conn.execute(
+            """
+            SELECT id, folder_id, file_path, thumb_path, preview_path
+            FROM videos
+            WHERE library_id = ?
+            """,
+            (library_id,),
+        ).fetchall()
+
+        video_ids_to_delete: list[int] = []
+        for vrow in video_rows:
+            v_file = str(vrow["file_path"])
+            v_folder_id = (
+                int(vrow["folder_id"]) if vrow["folder_id"] is not None else None
+            )
+            belongs_to_removed = v_folder_id in removed_ids or (
+                v_folder_id is None
+                and any(_is_under_folder(v_file, rp) for rp in removed_paths)
+            )
+            if not belongs_to_removed:
+                continue
+            if any(_is_under_folder(v_file, keep_path) for keep_path in remaining_paths):
+                continue
+            vid = int(vrow["id"])
+            video_ids_to_delete.append(vid)
+            removed_refs.append(
+                DeletedVideoCacheRef(
+                    video_id=vid,
+                    thumb_path=str(vrow["thumb_path"])
+                    if vrow["thumb_path"] is not None
+                    else None,
+                    preview_path=str(vrow["preview_path"])
+                    if vrow["preview_path"] is not None
+                    else None,
+                )
+            )
+
+        # Delete videos BEFORE deleting library_folders so trg_library_folders_before_delete
+        # doesn't NULL out folder_id first. Cascaded FKs clear join tables, history, and covers.
+        if video_ids_to_delete:
+            chunk_size = 500
+            for start in range(0, len(video_ids_to_delete), chunk_size):
+                chunk = video_ids_to_delete[start : start + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                conn.execute(
+                    f"DELETE FROM videos_fts WHERE library_id = ? AND video_id IN ({placeholders})",
+                    [library_id, *chunk],
+                )
+                conn.execute(
+                    f"DELETE FROM videos WHERE library_id = ? AND id IN ({placeholders})",
+                    [library_id, *chunk],
+                )
+
+        for folder_id, _ in removed_folders:
             conn.execute(
                 "DELETE FROM library_folders WHERE library_id = ? AND id = ?",
                 (library_id, folder_id),
@@ -288,8 +370,10 @@ def _sync_folders(
                 (library_id, path, now),
             )
 
+    return removed_refs
 
-def update_library(
+
+def update_library_with_removed_cache(
     db_path: Path,
     library_id: int,
     *,
@@ -298,10 +382,11 @@ def update_library(
     auto_seed_channel: bool | None = None,
     auto_seed_category: bool | None = None,
     view_mode: str | None = None,
-) -> LibraryRecord:
+) -> tuple[LibraryRecord, list[DeletedVideoCacheRef]]:
     if view_mode is not None and view_mode not in VALID_VIEW_MODES:
         raise ValueError(f"Invalid view_mode: {view_mode!r}")
     now = _now_iso()
+    removed_refs: list[DeletedVideoCacheRef] = []
     conn = connect(db_path)
     try:
         with conn:
@@ -351,15 +436,37 @@ def update_library(
                 ),
             )
             if folders is not None:
-                _sync_folders(conn, library_id, folders, now)
+                removed_refs = _sync_folders(conn, library_id, folders, now)
 
         row = _fetch_library_row(conn, library_id)
         assert row is not None
-        return _row_to_library(conn, row)
+        return _row_to_library(conn, row), removed_refs
     except sqlite3.IntegrityError as exc:
         raise LibraryConflictError(f"Library name already exists") from exc
     finally:
         conn.close()
+
+
+def update_library(
+    db_path: Path,
+    library_id: int,
+    *,
+    name: str | None = None,
+    folders: list[str] | None = None,
+    auto_seed_channel: bool | None = None,
+    auto_seed_category: bool | None = None,
+    view_mode: str | None = None,
+) -> LibraryRecord:
+    record, _ = update_library_with_removed_cache(
+        db_path,
+        library_id,
+        name=name,
+        folders=folders,
+        auto_seed_channel=auto_seed_channel,
+        auto_seed_category=auto_seed_category,
+        view_mode=view_mode,
+    )
+    return record
 
 
 def reorder_libraries(

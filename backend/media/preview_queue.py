@@ -268,6 +268,94 @@ class PreviewQueueManager:
             state = self._libraries.get(library_id)
         return self._build_status_snapshot(library_id, state)
 
+    def active_library_ids(self) -> set[int]:
+        with self._lock:
+            active: set[int] = set()
+            for lid, _vid in self._active_events:
+                active.add(lid)
+            for lid, _vid in self._single_regen_keys:
+                active.add(lid)
+            for lid, st in self._libraries.items():
+                if st.active_count > 0 or (not st.paused and len(st.pending) > 0):
+                    active.add(lid)
+            return active
+
+    def cancel_and_wait(self, library_id: int, timeout: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            state = self._libraries.get(library_id)
+            if state is not None:
+                state.pending.clear()
+                state.pending_ids.clear()
+                state.paused = False
+                state.cancelled = True
+                state.binary_missing = False
+                state.last_terminal_state = "cancelled"
+                state.finished_at = _now_iso()
+            for (lid, vid), event in list(self._active_events.items()):
+                if lid == library_id:
+                    self._cancel_reasons[(lid, vid)] = "cancel"
+                    event.set()
+            self._cond.notify_all()
+
+            while True:
+                st = self._libraries.get(library_id)
+                still_busy = (
+                    (st is not None and st.active_count > 0)
+                    or any(lid == library_id for (lid, _vid) in self._active_events)
+                    or any(lid == library_id for (lid, _vid) in self._single_regen_keys)
+                )
+                if not still_busy:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._cond.wait(timeout=remaining)
+
+            st = self._libraries.get(library_id)
+            if st is not None and st.active_count == 0 and len(st.pending) == 0:
+                if not any(lid == library_id for (lid, _vid) in self._single_regen_keys):
+                    self._libraries.pop(library_id, None)
+                    try:
+                        self._library_order.remove(library_id)
+                    except ValueError:
+                        pass
+
+    def drop_videos(
+        self,
+        library_id: int,
+        video_ids: list[int] | set[int],
+        timeout: float = 5.0,
+    ) -> None:
+        if not video_ids:
+            return
+        targets = {int(vid) for vid in video_ids}
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            state = self._libraries.get(library_id)
+            if state is not None and state.pending:
+                state.pending = deque(
+                    job for job in state.pending if job.video_id not in targets
+                )
+                state.pending_ids -= targets
+            for (lid, vid), event in list(self._active_events.items()):
+                if lid == library_id and vid in targets:
+                    self._cancel_reasons[(lid, vid)] = "cancel"
+                    event.set()
+            self._cond.notify_all()
+
+            while True:
+                still_busy = any(
+                    lid == library_id and vid in targets
+                    for (lid, vid) in (set(self._active_events) | self._single_regen_keys)
+                )
+                if not still_busy:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._cond.wait(timeout=remaining)
+
     def enqueue_library(
         self,
         library_id: int,

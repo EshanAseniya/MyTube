@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from backend.cache_cleanup import cleanup_orphaned_cache, scan_orphaned_cache
 from backend.db.settings_repo import (
     SETTINGS_REGISTRY,
     SettingValidationError,
@@ -17,6 +18,7 @@ from backend.db.settings_repo import (
     update_settings,
     validate_setting_value,
 )
+from backend.db.videos_repo import get_cache_reference_snapshot
 from backend.windows_startup import WindowsStartupError
 
 _DEFAULT_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
@@ -56,11 +58,28 @@ class EncoderStatusResponse(BaseModel):
     active_label: str
 
 
+class OrphanedCacheStatsResponse(BaseModel):
+    orphan_file_count: int
+    orphan_library_dir_count: int
+    reclaimable_bytes: int
+    skipped_active_libraries: list[int]
+
+
+class OrphanedCacheCleanupResponse(BaseModel):
+    deleted_file_count: int
+    deleted_dir_count: int
+    freed_bytes: int
+    skipped_locked_count: int
+    skipped_active_libraries: list[int]
+
+
 def build_settings_router(
     db_path: Path,
     loopback_hosts: Collection[str] = _DEFAULT_LOOPBACK_HOSTS,
     encoder_status_provider: Callable[[], dict[str, Any]] | None = None,
     startup_sync_fn: Callable[[bool], None] | None = None,
+    cache_dir: Path | None = None,
+    active_libraries_provider: Callable[[], set[int]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -87,6 +106,50 @@ def build_settings_router(
             )
         info = encoder_status_provider()
         return EncoderStatusResponse(**info)
+
+    @router.get("/cache/orphans", response_model=OrphanedCacheStatsResponse)
+    def api_get_orphaned_cache() -> OrphanedCacheStatsResponse:
+        if cache_dir is None:
+            return OrphanedCacheStatsResponse(
+                orphan_file_count=0,
+                orphan_library_dir_count=0,
+                reclaimable_bytes=0,
+                skipped_active_libraries=[],
+            )
+        snapshot = get_cache_reference_snapshot(db_path)
+        active_ids = (
+            active_libraries_provider() if active_libraries_provider is not None else set()
+        )
+        stats = scan_orphaned_cache(cache_dir, snapshot, active_ids)
+        return OrphanedCacheStatsResponse(
+            orphan_file_count=stats.orphan_file_count,
+            orphan_library_dir_count=stats.orphan_library_dir_count,
+            reclaimable_bytes=stats.reclaimable_bytes,
+            skipped_active_libraries=list(stats.skipped_active_libraries),
+        )
+
+    @router.post("/cache/orphans/cleanup", response_model=OrphanedCacheCleanupResponse)
+    def api_cleanup_orphaned_cache() -> OrphanedCacheCleanupResponse:
+        if cache_dir is None:
+            return OrphanedCacheCleanupResponse(
+                deleted_file_count=0,
+                deleted_dir_count=0,
+                freed_bytes=0,
+                skipped_locked_count=0,
+                skipped_active_libraries=[],
+            )
+        snapshot = get_cache_reference_snapshot(db_path)
+        active_ids = (
+            active_libraries_provider() if active_libraries_provider is not None else set()
+        )
+        result = cleanup_orphaned_cache(cache_dir, snapshot, active_ids)
+        return OrphanedCacheCleanupResponse(
+            deleted_file_count=result.deleted_file_count,
+            deleted_dir_count=result.deleted_dir_count,
+            freed_bytes=result.freed_bytes,
+            skipped_locked_count=result.skipped_locked_count,
+            skipped_active_libraries=list(result.skipped_active_libraries),
+        )
 
     @router.patch("", response_model=SettingsResponse)
     def api_patch_settings(payload: SettingsPatchIn) -> SettingsResponse:

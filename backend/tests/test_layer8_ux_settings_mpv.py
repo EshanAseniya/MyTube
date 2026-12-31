@@ -621,3 +621,155 @@ def test_windows_startup_helper_builds_command_and_uses_mocked_winreg(
 
         # Idempotent disable when already absent.
         windows_startup.set_windows_startup_enabled(False, root_dir=tmp_path)
+
+
+def test_orphaned_cache_scan_and_cleanup_preserves_referenced_runtime_and_active(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from backend.db.videos_repo import set_video_preview_ready, set_video_thumb_path
+
+    db_path = tmp_path / "orphans.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    video_root = tmp_path / "videos"
+    lib_a = create_library(db_path, name="Alpha", folders=[str(video_root)])
+    lib_b = create_library(db_path, name="BetaActive", folders=[str(video_root)])
+
+    src_video = video_root / "clip.mp4"
+    vid_a = _seed_video(db_path, lib_a.id, src_video)
+
+    # Active referenced thumb (custom-picked layout) & preview
+    ref_thumb_rel = f"{lib_a.id}/thumbs/{vid_a}.jpg"
+    ref_prev_rel = f"{lib_a.id}/previews/{vid_a}.mp4"
+    ref_thumb = cache_dir / ref_thumb_rel
+    ref_prev = cache_dir / ref_prev_rel
+    ref_thumb.parent.mkdir(parents=True, exist_ok=True)
+    ref_prev.parent.mkdir(parents=True, exist_ok=True)
+    ref_thumb.write_bytes(b"KEEP_THUMB")
+    ref_prev.write_bytes(b"KEEP_PREVIEW")
+    set_video_thumb_path(db_path, library_id=lib_a.id, video_id=vid_a, thumb_path=ref_thumb_rel)
+    set_video_preview_ready(db_path, library_id=lib_a.id, video_id=vid_a, preview_path=ref_prev_rel)
+
+    # Orphaned files inside active library Alpha
+    orphan_files_a = [
+        cache_dir / f"{lib_a.id}/thumbs/999.jpg",
+        cache_dir / f"{lib_a.id}/thumbs/{vid_a}.tmp.jpg",
+        cache_dir / f"{lib_a.id}/previews/{vid_a}.webm",
+        cache_dir / f"{lib_a.id}/previews/999.mp4",
+        cache_dir / f"{lib_a.id}/thumbs/candidates/{vid_a}/frame_0.jpg",
+    ]
+    for p in orphan_files_a:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"ORPHAN_A")
+
+    # Orphaned deleted-library directory .cache/999/
+    orphan_lib_dir = cache_dir / "999"
+    orphan_lib_files = [
+        orphan_lib_dir / "thumbs/1.jpg",
+        orphan_lib_dir / "previews/1.mp4",
+        orphan_lib_dir / "thumbs/candidates/1/frame_0.jpg",
+    ]
+    for p in orphan_lib_files:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"ORPHAN_LIB")
+
+    # Unreferenced file inside BetaActive (must be skipped while active job runs)
+    beta_stale = cache_dir / f"{lib_b.id}/thumbs/stale.jpg"
+    beta_stale.parent.mkdir(parents=True, exist_ok=True)
+    beta_stale.write_bytes(b"IN_FLIGHT")
+
+    # Runtime entries that must never be scanned or deleted
+    mpv_conf = cache_dir / "mpv/input.conf"
+    browser_pref = cache_dir / "browser-profile/Preferences"
+    pid_file = cache_dir / "mytube-server.pid"
+    mpv_conf.parent.mkdir(parents=True, exist_ok=True)
+    browser_pref.parent.mkdir(parents=True, exist_ok=True)
+    mpv_conf.write_text("mpv", encoding="utf-8")
+    browser_pref.write_text("{}", encoding="utf-8")
+    pid_file.write_text("42", encoding="utf-8")
+
+    expected_orphan_count = len(orphan_files_a) + len(orphan_lib_files)
+    expected_bytes = sum(p.stat().st_size for p in orphan_files_a + orphan_lib_files)
+
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+    )
+    monkeypatch.setattr(app.state.scan_manager, "active_library_ids", lambda: {lib_b.id})
+
+    with TestClient(app) as client:
+        stats = client.get("/api/settings/cache/orphans").json()
+        assert stats["orphan_file_count"] == expected_orphan_count
+        assert stats["orphan_library_dir_count"] == 1
+        assert stats["reclaimable_bytes"] == expected_bytes
+        assert stats["skipped_active_libraries"] == [lib_b.id]
+
+        # Scan endpoint must be strictly read-only
+        assert orphan_lib_dir.is_dir()
+        assert all(p.is_file() for p in orphan_files_a)
+
+        cleaned = client.post("/api/settings/cache/orphans/cleanup").json()
+        assert cleaned["deleted_file_count"] == expected_orphan_count
+        assert cleaned["deleted_dir_count"] >= 1
+        assert cleaned["freed_bytes"] == expected_bytes
+        assert cleaned["skipped_locked_count"] == 0
+        assert cleaned["skipped_active_libraries"] == [lib_b.id]
+
+        # Re-scan reports clean (aside from skipped active library)
+        after = client.get("/api/settings/cache/orphans").json()
+        assert after["orphan_file_count"] == 0
+        assert after["orphan_library_dir_count"] == 0
+        assert after["reclaimable_bytes"] == 0
+        assert after["skipped_active_libraries"] == [lib_b.id]
+
+    assert not orphan_lib_dir.exists()
+    assert all(not p.exists() for p in orphan_files_a)
+    assert not (cache_dir / f"{lib_a.id}/thumbs/candidates/{vid_a}").exists()
+    assert ref_thumb.is_file()
+    assert ref_prev.is_file()
+    assert beta_stale.is_file()
+    assert mpv_conf.is_file()
+    assert browser_pref.is_file()
+    assert pid_file.is_file()
+    assert src_video.is_file()
+
+
+def test_orphaned_cache_cleanup_skips_locked_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    db_path = tmp_path / "locked.db"
+    cache_dir = tmp_path / ".cache"
+    init_db(db_path)
+
+    locked_file = cache_dir / "777/thumbs/locked.jpg"
+    free_file = cache_dir / "777/thumbs/free.jpg"
+    locked_file.parent.mkdir(parents=True, exist_ok=True)
+    locked_file.write_bytes(b"LOCKED")
+    free_file.write_bytes(b"FREE")
+
+    orig_unlink = Path.unlink
+
+    def _mock_unlink(self: Path, *args, **kwargs):
+        if self.name == "locked.jpg":
+            raise PermissionError("File locked by another process")
+        return orig_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", _mock_unlink)
+
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+    )
+    with TestClient(app) as client:
+        res = client.post("/api/settings/cache/orphans/cleanup")
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["deleted_file_count"] == 1
+        assert payload["freed_bytes"] == len(b"FREE")
+        assert payload["skipped_locked_count"] == 1
+
+    assert locked_file.is_file()
+    assert not free_file.exists()

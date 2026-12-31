@@ -318,3 +318,314 @@ def test_v7_to_v8_auto_seed_columns_migration_idempotency_and_persistence(
     assert patched_one.status_code == 200
     assert patched_one.json()["auto_seed_channel"] is False
     assert patched_one.json()["auto_seed_category"] is True
+
+
+def test_delete_library_cancels_jobs_and_removes_cache_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    cache_dir = tmp_path / ".cache"
+    db_path = tmp_path / "mytube.db"
+    video_root = tmp_path / "user_videos"
+    video_root.mkdir()
+    src_video = video_root / "movie.mp4"
+    src_video.write_bytes(b"source-video-bytes")
+
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+    )
+    client = TestClient(app)
+
+    lib_a = client.post(
+        "/api/libraries", json={"name": "LibA", "folders": [str(video_root)]}
+    ).json()
+    lib_b = client.post(
+        "/api/libraries", json={"name": "LibB", "folders": []}
+    ).json()
+
+    # Populate cache for both libraries and runtime entries
+    (cache_dir / str(lib_a["id"]) / "thumbs" / "candidates" / "1").mkdir(parents=True)
+    (cache_dir / str(lib_a["id"]) / "thumbs" / "1.jpg").write_bytes(b"thumb")
+    (cache_dir / str(lib_a["id"]) / "thumbs" / "candidates" / "1" / "frame_0.jpg").write_bytes(b"cand")
+    (cache_dir / str(lib_a["id"]) / "previews").mkdir(parents=True)
+    (cache_dir / str(lib_a["id"]) / "previews" / "1.mp4").write_bytes(b"mp4")
+
+    (cache_dir / str(lib_b["id"]) / "thumbs").mkdir(parents=True)
+    keep_thumb = cache_dir / str(lib_b["id"]) / "thumbs" / "1.jpg"
+    keep_thumb.write_bytes(b"keep")
+
+    (cache_dir / "mpv").mkdir(parents=True)
+    mpv_conf = cache_dir / "mpv" / "input.conf"
+    mpv_conf.write_text("key", encoding="utf-8")
+    (cache_dir / "browser-profile").mkdir(parents=True)
+    browser_pref = cache_dir / "browser-profile" / "Preferences"
+    browser_pref.write_text("{}", encoding="utf-8")
+    pid_file = cache_dir / "mytube-server.pid"
+    pid_file.write_text("1234", encoding="utf-8")
+
+    # Track cancel/wait calls
+    events: list[tuple[str, int]] = []
+    orig_scan_cancel = app.state.scan_manager.cancel_library
+    orig_prev_cancel = app.state.preview_queue.cancel_and_wait
+
+    def _rec_scan_cancel(library_id: int, timeout: float = 5.0):
+        events.append(("scan_cancel", library_id))
+        return orig_scan_cancel(library_id, timeout=timeout)
+
+    def _rec_prev_cancel(library_id: int, timeout: float = 5.0):
+        events.append(("preview_cancel", library_id))
+        return orig_prev_cancel(library_id, timeout=timeout)
+
+    monkeypatch.setattr(app.state.scan_manager, "cancel_library", _rec_scan_cancel)
+    monkeypatch.setattr(app.state.preview_queue, "cancel_and_wait", _rec_prev_cancel)
+
+    del_resp = client.delete(f"/api/libraries/{lib_a['id']}")
+    assert del_resp.status_code == 204
+    assert ("scan_cancel", lib_a["id"]) in events
+    assert ("preview_cancel", lib_a["id"]) in events
+
+    assert not (cache_dir / str(lib_a["id"])).exists()
+    assert keep_thumb.is_file()
+    assert mpv_conf.is_file()
+    assert browser_pref.is_file()
+    assert pid_file.is_file()
+    assert src_video.is_file()
+
+    # Transient PermissionError during cache removal does not fail library delete
+    orig_unlink = Path.unlink
+
+    def _locked_unlink(self: Path, *args, **kwargs):
+        if str(lib_b["id"]) in self.parts:
+            raise PermissionError("Simulated Windows lock")
+        return orig_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", _locked_unlink)
+    del_b_resp = client.delete(f"/api/libraries/{lib_b['id']}")
+    assert del_b_resp.status_code == 204
+    assert client.get("/api/libraries").json() == []
+
+
+def test_remove_root_folder_deletes_videos_fts_and_cache(tmp_path: Path) -> None:
+    from backend.db.schema import connect
+    from backend.db.videos_repo import (
+        insert_scanned_video,
+        set_video_preview_ready,
+        set_video_thumb_path,
+    )
+
+    cache_dir = tmp_path / ".cache"
+    db_path = tmp_path / "roots.db"
+    root_a = tmp_path / "root_a"
+    root_b = tmp_path / "root_b"
+    root_a.mkdir()
+    root_b.mkdir()
+    file_a1 = root_a / "remove_me.mp4"
+    file_a2 = root_a / "legacy_null_folder.mp4"
+    file_b1 = root_b / "keep_me.mp4"
+    for f in (file_a1, file_a2, file_b1):
+        f.write_bytes(b"video")
+
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+    )
+    client = TestClient(app)
+
+    lib = client.post(
+        "/api/libraries",
+        json={"name": "Mixed", "folders": [str(root_a), str(root_b)]},
+    ).json()
+    lid = lib["id"]
+    fid_a = lib["folders"][0]["id"]
+    fid_b = lib["folders"][1]["id"]
+
+    vid_a1 = insert_scanned_video(
+        db_path,
+        library_id=lid,
+        folder_id=fid_a,
+        file_path=str(file_a1),
+        filename=file_a1.name,
+        title="RemoveMeUnique",
+        fingerprint="fp-a1",
+        file_size=5,
+        mtime=1.0,
+        duration=10.0,
+        width=640,
+        height=360,
+        video_codec="h264",
+        audio_codec="aac",
+    )
+    vid_a2 = insert_scanned_video(
+        db_path,
+        library_id=lid,
+        folder_id=None,
+        file_path=str(file_a2),
+        filename=file_a2.name,
+        title="LegacyNullFolderUnique",
+        fingerprint="fp-a2",
+        file_size=5,
+        mtime=1.0,
+        duration=10.0,
+        width=640,
+        height=360,
+        video_codec="h264",
+        audio_codec="aac",
+    )
+    vid_b1 = insert_scanned_video(
+        db_path,
+        library_id=lid,
+        folder_id=fid_b,
+        file_path=str(file_b1),
+        filename=file_b1.name,
+        title="KeepMeUnique",
+        fingerprint="fp-b1",
+        file_size=5,
+        mtime=1.0,
+        duration=10.0,
+        width=640,
+        height=360,
+        video_codec="h264",
+        audio_codec="aac",
+    )
+
+    # Seed taxonomy join rows for vid_a1 to verify cascade cleanup
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO tags (library_id, name, created_at) VALUES (?, 't1', 't')",
+                (lid,),
+            )
+            tid = conn.execute("SELECT id FROM tags WHERE library_id = ?", (lid,)).fetchone()[0]
+            conn.execute(
+                "INSERT INTO video_tags (library_id, video_id, tag_id) VALUES (?, ?, ?)",
+                (lid, vid_a1, tid),
+            )
+    finally:
+        conn.close()
+
+    # Seed cache files including alternate .webm, temp files, and candidate frames
+    for vid in (vid_a1, vid_a2, vid_b1):
+        thumb_rel = f"{lid}/thumbs/{vid}.jpg"
+        prev_rel = f"{lid}/previews/{vid}.mp4"
+        (cache_dir / thumb_rel).parent.mkdir(parents=True, exist_ok=True)
+        (cache_dir / prev_rel).parent.mkdir(parents=True, exist_ok=True)
+        (cache_dir / thumb_rel).write_bytes(b"jpg")
+        (cache_dir / prev_rel).write_bytes(b"mp4")
+        (cache_dir / f"{lid}/previews/{vid}.webm").write_bytes(b"webm")
+        (cache_dir / f"{lid}/thumbs/{vid}.tmp.jpg").write_bytes(b"tmp")
+        (cache_dir / f"{lid}/previews/{vid}.tmp.mp4").write_bytes(b"tmp")
+        cand = cache_dir / f"{lid}/thumbs/candidates/{vid}/frame_0.jpg"
+        cand.parent.mkdir(parents=True, exist_ok=True)
+        cand.write_bytes(b"cand")
+        set_video_thumb_path(db_path, library_id=lid, video_id=vid, thumb_path=thumb_rel)
+        set_video_preview_ready(db_path, library_id=lid, video_id=vid, preview_path=prev_rel)
+
+    # Remove root_a while keeping root_b
+    patched = client.patch(
+        f"/api/libraries/{lid}",
+        json={"folders": [str(root_b)]},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["video_count"] == 1
+    assert [f["path"] for f in patched.json()["folders"]] == [str(root_b)]
+
+    # Verify DB & FTS cleanup
+    remaining = client.get(f"/api/libraries/{lid}/videos").json()
+    assert [v["id"] for v in remaining] == [vid_b1]
+    assert client.get(f"/api/libraries/{lid}/videos?q=RemoveMeUnique").json() == []
+    assert client.get(f"/api/libraries/{lid}/videos?q=LegacyNullFolderUnique").json() == []
+    assert [v["id"] for v in client.get(f"/api/libraries/{lid}/videos?q=KeepMeUnique").json()] == [vid_b1]
+
+    conn = connect(db_path)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM video_tags WHERE library_id = ?", (lid,)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    # Verify cache cleanup for removed videos and preservation for kept video & disk files
+    for removed_vid in (vid_a1, vid_a2):
+        assert not (cache_dir / f"{lid}/thumbs/{removed_vid}.jpg").exists()
+        assert not (cache_dir / f"{lid}/thumbs/{removed_vid}.tmp.jpg").exists()
+        assert not (cache_dir / f"{lid}/previews/{removed_vid}.mp4").exists()
+        assert not (cache_dir / f"{lid}/previews/{removed_vid}.webm").exists()
+        assert not (cache_dir / f"{lid}/previews/{removed_vid}.tmp.mp4").exists()
+        assert not (cache_dir / f"{lid}/thumbs/candidates/{removed_vid}").exists()
+
+    assert (cache_dir / f"{lid}/thumbs/{vid_b1}.jpg").is_file()
+    assert (cache_dir / f"{lid}/previews/{vid_b1}.mp4").is_file()
+    assert (cache_dir / f"{lid}/thumbs/candidates/{vid_b1}/frame_0.jpg").is_file()
+
+    # User source video files on disk are NEVER deleted
+    assert file_a1.is_file()
+    assert file_a2.is_file()
+    assert file_b1.is_file()
+
+
+def test_delete_video_cleans_siblings_without_affecting_prefix_ids(
+    tmp_path: Path,
+) -> None:
+    from backend.db.videos_repo import set_video_preview_ready, set_video_thumb_path
+    from backend.db.schema import connect
+
+    cache_dir = tmp_path / ".cache"
+    db_path = tmp_path / "siblings.db"
+    root = tmp_path / "v"
+    root.mkdir()
+    f1 = root / "one.mp4"
+    f10 = root / "ten.mp4"
+    f1.write_bytes(b"1")
+    f10.write_bytes(b"10")
+
+    app = create_app(
+        bin_dir=tmp_path / "bin",
+        cache_dir=cache_dir,
+        db_path=db_path,
+    )
+    client = TestClient(app)
+    lid = client.post("/api/libraries", json={"name": "Lib", "folders": [str(root)]}).json()["id"]
+
+    # Insert explicit IDs 1 and 10 to verify prefix collision safety (1 vs 10)
+    conn = connect(db_path)
+    try:
+        with conn:
+            for vid, fp in ((1, f1), (10, f10)):
+                conn.execute(
+                    """
+                    INSERT INTO videos (id, library_id, file_path, filename, title, added_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, '2026-01-01', '2026-01-01')
+                    """,
+                    (vid, lid, str(fp), fp.name, fp.stem),
+                )
+    finally:
+        conn.close()
+
+    for vid in (1, 10):
+        (cache_dir / f"{lid}/thumbs/candidates/{vid}").mkdir(parents=True)
+        (cache_dir / f"{lid}/previews").mkdir(parents=True, exist_ok=True)
+        (cache_dir / f"{lid}/thumbs/{vid}.jpg").write_bytes(b"jpg")
+        (cache_dir / f"{lid}/thumbs/{vid}.tmp.jpg").write_bytes(b"tmp")
+        (cache_dir / f"{lid}/previews/{vid}.mp4").write_bytes(b"mp4")
+        (cache_dir / f"{lid}/previews/{vid}.webm").write_bytes(b"webm")
+        (cache_dir / f"{lid}/previews/{vid}.tmp.mp4").write_bytes(b"tmp")
+        (cache_dir / f"{lid}/thumbs/candidates/{vid}/frame_0.jpg").write_bytes(b"cand")
+        set_video_thumb_path(db_path, library_id=lid, video_id=vid, thumb_path=f"{lid}/thumbs/{vid}.jpg")
+        set_video_preview_ready(db_path, library_id=lid, video_id=vid, preview_path=f"{lid}/previews/{vid}.mp4")
+
+    assert client.delete(f"/api/libraries/{lid}/videos/1").status_code == 204
+    assert not (cache_dir / f"{lid}/thumbs/1.jpg").exists()
+    assert not (cache_dir / f"{lid}/thumbs/1.tmp.jpg").exists()
+    assert not (cache_dir / f"{lid}/previews/1.mp4").exists()
+    assert not (cache_dir / f"{lid}/previews/1.webm").exists()
+    assert not (cache_dir / f"{lid}/previews/1.tmp.mp4").exists()
+    assert not (cache_dir / f"{lid}/thumbs/candidates/1").exists()
+
+    # Video 10's cache files and both disk files remain completely intact
+    assert (cache_dir / f"{lid}/thumbs/10.jpg").is_file()
+    assert (cache_dir / f"{lid}/previews/10.mp4").is_file()
+    assert (cache_dir / f"{lid}/previews/10.webm").is_file()
+    assert (cache_dir / f"{lid}/thumbs/candidates/10/frame_0.jpg").is_file()
+    assert f1.is_file()
+    assert f10.is_file()

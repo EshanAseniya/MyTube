@@ -544,6 +544,26 @@ def scan_library(
         )
 
     # Pass 3: flag missing files without deleting metadata
+    if cancel_event is not None and cancel_event.is_set():
+        cancelled_status = replace(
+            status,
+            state="failed",
+            phase="cancelled",
+            processed_files=processed,
+            added=added,
+            updated=updated,
+            relinked=relinked,
+            unchanged=unchanged,
+            restored=restored,
+            thumbs_generated=thumbs_generated,
+            current_file=None,
+            warnings=tuple(warnings),
+            error="Scan cancelled.",
+            finished_at=_now_iso(),
+        )
+        emit(cancelled_status)
+        return cancelled_status
+
     accessible_ids = {f.id for f in accessible_folders}
     unavailable_roots = [Path(f.path) for f in unavailable_folders]
     missing_ids: list[int] = []
@@ -634,10 +654,40 @@ class ScanManager:
         self._lock = threading.Lock()
         self._statuses: dict[int, ScanStatus] = {}
         self._threads: dict[int, threading.Thread] = {}
+        self._cancel_events: dict[int, threading.Event] = {}
         self._cancel_event = threading.Event()
         self._shutdown = False
 
     def get_status(self, library_id: int) -> ScanStatus:
+        with self._lock:
+            return self._statuses.get(library_id, ScanStatus(library_id=library_id))
+
+    def is_running(self, library_id: int) -> bool:
+        with self._lock:
+            status = self._statuses.get(library_id)
+            thread = self._threads.get(library_id)
+            return (status is not None and status.state == "running") or (
+                thread is not None and thread.is_alive()
+            )
+
+    def active_library_ids(self) -> set[int]:
+        with self._lock:
+            active: set[int] = {
+                lid for lid, st in self._statuses.items() if st.state == "running"
+            }
+            for lid, thread in self._threads.items():
+                if thread.is_alive():
+                    active.add(lid)
+            return active
+
+    def cancel_library(self, library_id: int, timeout: float = 5.0) -> ScanStatus:
+        with self._lock:
+            event = self._cancel_events.get(library_id)
+            if event is not None:
+                event.set()
+            thread = self._threads.get(library_id)
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
         with self._lock:
             return self._statuses.get(library_id, ScanStatus(library_id=library_id))
 
@@ -662,7 +712,11 @@ class ScanManager:
                 phase="starting",
                 started_at=_now_iso(),
             )
+            lib_cancel_event = threading.Event()
+            if self._cancel_event.is_set():
+                lib_cancel_event.set()
             self._statuses[library_id] = initial
+            self._cancel_events[library_id] = lib_cancel_event
 
         def _worker() -> None:
             def _on_progress(progress: ScanStatus) -> None:
@@ -678,7 +732,7 @@ class ScanManager:
                     auto_seed_channel=auto_seed_channel,
                     auto_seed_category=auto_seed_category,
                     on_progress=_on_progress,
-                    cancel_event=self._cancel_event,
+                    cancel_event=lib_cancel_event,
                 )
                 with self._lock:
                     self._statuses[library_id] = final
@@ -714,6 +768,8 @@ class ScanManager:
         with self._lock:
             self._shutdown = True
             self._cancel_event.set()
+            for ev in self._cancel_events.values():
+                ev.set()
             threads = list(self._threads.values())
         import time
 

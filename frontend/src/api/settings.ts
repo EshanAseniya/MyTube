@@ -2,6 +2,8 @@ import { apiRequest } from "./client";
 import type {
   AppSettings,
   EncoderStatus,
+  OrphanedCacheCleanupResponse,
+  OrphanedCacheStats,
   SettingsResponse,
   WindowBoundsResponse,
 } from "../types/models";
@@ -12,6 +14,19 @@ export function getSettings(): Promise<SettingsResponse> {
 
 export function getEncoderStatus(): Promise<EncoderStatus> {
   return apiRequest<EncoderStatus>("/api/settings/encoder");
+}
+
+export function getOrphanedCacheStats(): Promise<OrphanedCacheStats> {
+  return apiRequest<OrphanedCacheStats>("/api/settings/cache/orphans");
+}
+
+export function cleanupOrphanedCache(): Promise<OrphanedCacheCleanupResponse> {
+  return apiRequest<OrphanedCacheCleanupResponse>(
+    "/api/settings/cache/orphans/cleanup",
+    {
+      method: "POST",
+    }
+  );
 }
 
 export function patchSettings(

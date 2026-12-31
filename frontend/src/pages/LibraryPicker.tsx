@@ -14,7 +14,7 @@ interface LibraryPickerProps {
 }
 
 function formatCount(count: number, singular: string, plural: string): string {
-  return `${count} ${count === 1 ? singular : plural}`;
+  return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
 }
 
 export function LibraryPicker({
@@ -26,15 +26,30 @@ export function LibraryPicker({
   onEdit,
   onDelete,
 }: LibraryPickerProps) {
+  const totalVideos = libraries.reduce((sum, lib) => sum + lib.video_count, 0);
+  const totalMissing = libraries.reduce((sum, lib) => sum + lib.missing_count, 0);
+
   return (
     <section className="picker">
       <div className="picker__header">
-        <div>
+        <div className="picker__heading">
           <h2 className="picker__title">Libraries</h2>
           <p className="picker__subtitle">
             Each library is strictly isolated with its own folders, tags,
             people, channels, categories, and view history.
           </p>
+          {libraries.length > 0 && (
+            <p className="picker__summary">
+              <span>{formatCount(libraries.length, "library", "libraries")}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {formatCount(totalVideos, "video", "videos")}
+                {totalMissing > 0
+                  ? ` (+${totalMissing.toLocaleString()} missing)`
+                  : ""}
+              </span>
+            </p>
+          )}
         </div>
         <button type="button" className="btn btn--primary" onClick={onCreate}>
           <Icon icon={Plus} size="1.15em" />

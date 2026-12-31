@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field, field_validator
 
+from backend.cache_cleanup import remove_library_cache_dir, remove_video_cache_files
 from backend.db.libraries_repo import (
     LibraryConflictError,
     LibraryNotFoundError,
@@ -16,8 +18,12 @@ from backend.db.libraries_repo import (
     get_library,
     list_libraries,
     reorder_libraries,
-    update_library,
+    update_library_with_removed_cache,
 )
+
+if TYPE_CHECKING:
+    from backend.media.preview_queue import PreviewQueueManager
+    from backend.media.scanner import ScanManager
 
 
 class LibraryFolderOut(BaseModel):
@@ -95,7 +101,13 @@ def _to_library_out(record: LibraryRecord) -> LibraryOut:
     )
 
 
-def build_libraries_router(db_path: Path) -> APIRouter:
+def build_libraries_router(
+    db_path: Path,
+    *,
+    cache_dir: Path | None = None,
+    scan_manager: ScanManager | None = None,
+    preview_queue: PreviewQueueManager | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/libraries", tags=["libraries"])
 
     @router.get("", response_model=list[LibraryOut])
@@ -150,7 +162,7 @@ def build_libraries_router(db_path: Path) -> APIRouter:
     @router.patch("/{library_id}", response_model=LibraryOut)
     def api_update_library(library_id: int, payload: LibraryUpdateIn) -> LibraryOut:
         try:
-            record = update_library(
+            record, removed_refs = update_library_with_removed_cache(
                 db_path,
                 library_id,
                 name=payload.name,
@@ -171,16 +183,35 @@ def build_libraries_router(db_path: Path) -> APIRouter:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
             ) from exc
+        if removed_refs:
+            if preview_queue is not None:
+                preview_queue.drop_videos(
+                    library_id, [ref.video_id for ref in removed_refs]
+                )
+            if cache_dir is not None:
+                for ref in removed_refs:
+                    remove_video_cache_files(cache_dir, library_id, ref)
         return _to_library_out(record)
 
     @router.delete("/{library_id}", status_code=status.HTTP_204_NO_CONTENT)
     def api_delete_library(library_id: int) -> Response:
+        if get_library(db_path, library_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Library {library_id} not found",
+            )
+        if scan_manager is not None:
+            scan_manager.cancel_library(library_id)
+        if preview_queue is not None:
+            preview_queue.cancel_and_wait(library_id)
         deleted = delete_library(db_path, library_id)
         if not deleted:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Library {library_id} not found",
             )
+        if cache_dir is not None:
+            remove_library_cache_dir(cache_dir, library_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

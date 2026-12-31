@@ -1,13 +1,39 @@
-import { useEffect, useState } from "react";
-import { getEncoderStatus } from "../../api/settings";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw, Trash2 } from "lucide-react";
+import {
+  cleanupOrphanedCache,
+  getEncoderStatus,
+  getOrphanedCacheStats,
+} from "../../api/settings";
 import { useBackgroundActivity } from "../../hooks/useBackgroundActivity";
 import { useSettings } from "../../hooks/useSettings";
 import type {
   EncoderStatus,
   HardwareAccelMode,
+  OrphanedCacheStats,
   PreviewQuality,
 } from "../../types/models";
+import { Icon } from "../Icon";
 import type { SettingsSectionProps } from "./registry";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  const kb = bytes / 1024;
+  if (kb < 1024) {
+    return `${kb.toFixed(kb >= 10 ? 0 : 1)} KB`;
+  }
+  const mb = kb / 1024;
+  if (mb < 1024) {
+    return `${mb.toFixed(1)} MB`;
+  }
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+function formatPlural(count: number, singular: string, plural: string): string {
+  return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
+}
 
 const HW_ACCEL_OPTIONS: readonly {
   value: HardwareAccelMode;
@@ -70,6 +96,77 @@ export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
   const [regenBusy, setRegenBusy] = useState(false);
   const [regenMessage, setRegenMessage] = useState<string | null>(null);
   const [regenError, setRegenError] = useState<string | null>(null);
+
+  const [orphanStats, setOrphanStats] = useState<OrphanedCacheStats | null>(null);
+  const [orphanLoading, setOrphanLoading] = useState(true);
+  const [orphanBusy, setOrphanBusy] = useState(false);
+  const [orphanMessage, setOrphanMessage] = useState<string | null>(null);
+  const [orphanError, setOrphanError] = useState<string | null>(null);
+
+  const refreshOrphanStats = useCallback(async () => {
+    setOrphanLoading(true);
+    setOrphanError(null);
+    try {
+      const stats = await getOrphanedCacheStats();
+      setOrphanStats(stats);
+    } catch (err: unknown) {
+      setOrphanError(
+        err instanceof Error
+          ? err.message
+          : "Failed to scan cache for orphaned files"
+      );
+    } finally {
+      setOrphanLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOrphanStats();
+  }, [refreshOrphanStats]);
+
+  async function handleCleanupOrphans() {
+    setOrphanBusy(true);
+    setOrphanError(null);
+    setOrphanMessage(null);
+    try {
+      const result = await cleanupOrphanedCache();
+      const details: string[] = [];
+      if (result.deleted_file_count > 0 || result.deleted_dir_count === 0) {
+        details.push(
+          `${formatPlural(result.deleted_file_count, "file", "files")} removed`
+        );
+      }
+      if (result.deleted_dir_count > 0) {
+        details.push(
+          `${formatPlural(result.deleted_dir_count, "folder", "folders")} removed`
+        );
+      }
+      const notes: string[] = [];
+      if (result.skipped_locked_count > 0) {
+        notes.push(
+          `${formatPlural(result.skipped_locked_count, "locked item", "locked items")} skipped`
+        );
+      }
+      if (result.skipped_active_libraries.length > 0) {
+        notes.push(
+          `${formatPlural(result.skipped_active_libraries.length, "active library", "active libraries")} skipped`
+        );
+      }
+      const noteSuffix = notes.length > 0 ? ` (${notes.join(", ")}).` : ".";
+      setOrphanMessage(
+        `Freed ${formatBytes(result.freed_bytes)} — ${details.join(", ")}${noteSuffix}`
+      );
+      await refreshOrphanStats();
+    } catch (err: unknown) {
+      setOrphanError(
+        err instanceof Error
+          ? err.message
+          : "Failed to clean up orphaned cache"
+      );
+    } finally {
+      setOrphanBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (libraries.length === 0) {
@@ -362,6 +459,108 @@ export function MediaSettingsSection({ libraries = [] }: SettingsSectionProps) {
         {regenError && (
           <p className="settings-error" role="alert">
             {regenError}
+          </p>
+        )}
+      </div>
+
+      <div className="settings-card">
+        <div className="settings-card__header-row">
+          <div>
+            <h3 className="settings-card__title">Cache Maintenance</h3>
+            <p className="settings-card__desc">
+              Reconcile <code>.cache/</code> against the database and remove
+              orphaned library folders, thumbnails, previews, candidate frames,
+              and temp files. Active scans, previews, player profiles, and
+              source videos are never touched.
+            </p>
+          </div>
+          {!orphanLoading && orphanStats && (
+            <span
+              className={`settings-status-pill ${
+                orphanStats.reclaimable_bytes === 0 &&
+                orphanStats.orphan_file_count === 0 &&
+                orphanStats.orphan_library_dir_count === 0
+                  ? "settings-status-pill--ok"
+                  : "settings-status-pill--warn"
+              }`}
+            >
+              {orphanStats.reclaimable_bytes === 0 &&
+              orphanStats.orphan_file_count === 0 &&
+              orphanStats.orphan_library_dir_count === 0
+                ? "Clean"
+                : formatBytes(orphanStats.reclaimable_bytes)}
+            </span>
+          )}
+        </div>
+
+        <p className="settings-card__desc">
+          {orphanLoading
+            ? "Scanning .cache/ for orphaned files…"
+            : !orphanStats
+              ? "Unable to determine reclaimable cache size."
+              : orphanStats.reclaimable_bytes === 0 &&
+                  orphanStats.orphan_file_count === 0 &&
+                  orphanStats.orphan_library_dir_count === 0
+                ? "No orphaned cache files found"
+                : [
+                    `${formatBytes(orphanStats.reclaimable_bytes)} reclaimable`,
+                    `(${formatPlural(orphanStats.orphan_file_count, "orphaned file", "orphaned files")}${
+                      orphanStats.orphan_library_dir_count > 0
+                        ? `, ${formatPlural(orphanStats.orphan_library_dir_count, "orphaned library folder", "orphaned library folders")}`
+                        : ""
+                    })`,
+                  ].join(" ")}
+          {!orphanLoading &&
+            orphanStats &&
+            orphanStats.skipped_active_libraries.length > 0 &&
+            ` · Skipped ${formatPlural(orphanStats.skipped_active_libraries.length, "active library", "active libraries")} with running scan or preview jobs.`}
+        </p>
+
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            disabled={orphanLoading || orphanBusy}
+            onClick={() => {
+              setOrphanMessage(null);
+              void refreshOrphanStats();
+            }}
+          >
+            <Icon
+              icon={RefreshCw}
+              size="0.95em"
+              className={orphanLoading ? "icon-spin" : undefined}
+            />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            disabled={
+              orphanLoading ||
+              orphanBusy ||
+              !orphanStats ||
+              (orphanStats.reclaimable_bytes === 0 &&
+                orphanStats.orphan_file_count === 0 &&
+                orphanStats.orphan_library_dir_count === 0)
+            }
+            onClick={() => void handleCleanupOrphans()}
+          >
+            <Icon icon={Trash2} size="0.95em" />
+            <span>
+              {orphanBusy ? "Cleaning…" : "Clean Up Orphaned Cache"}
+            </span>
+          </button>
+        </div>
+
+        {orphanMessage && (
+          <p className="settings-card__desc" role="status">
+            {orphanMessage}
+          </p>
+        )}
+        {orphanError && (
+          <p className="settings-error" role="alert">
+            {orphanError}
           </p>
         )}
       </div>

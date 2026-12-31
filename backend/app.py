@@ -202,7 +202,14 @@ def create_app(
             background_tasks.add_task(callback)
         return RestartResponse(app_name=APP_NAME, status="restarting")
 
-    app.include_router(build_libraries_router(resolved_db))
+    app.include_router(
+        build_libraries_router(
+            resolved_db,
+            cache_dir=resolved_cache,
+            scan_manager=scan_manager,
+            preview_queue=preview_queue,
+        )
+    )
     app.include_router(build_folders_router(resolved_db))
     encoder_status_provider = getattr(processor, "get_encoder_status", None)
     app.include_router(
@@ -216,6 +223,10 @@ def create_app(
                 startup_sync_fn
                 if startup_sync_fn is not None
                 else set_windows_startup_enabled
+            ),
+            cache_dir=resolved_cache,
+            active_libraries_provider=lambda: (
+                scan_manager.active_library_ids() | preview_queue.active_library_ids()
             ),
         )
     )
