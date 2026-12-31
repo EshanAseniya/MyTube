@@ -225,3 +225,96 @@ def test_v6_to_v7_library_sort_order_migration_idempotency(tmp_path: Path) -> No
     assert beta["sort_order"] == 2
     after_create = client.get("/api/libraries").json()
     assert [lib["name"] for lib in after_create] == ["Alpha", "Zebra", "Beta"]
+
+
+def test_v7_to_v8_auto_seed_columns_migration_idempotency_and_persistence(
+    tmp_path: Path,
+) -> None:
+    from backend.db.schema import SCHEMA_VERSION, connect, init_db
+
+    db_path = tmp_path / "v7.db"
+    conn = connect(db_path)
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE libraries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                view_mode TEXT NOT NULL DEFAULT 'flat',
+                sort_order INTEGER,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE library_folders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(library_id, path),
+                UNIQUE(id, library_id)
+            );
+            CREATE TABLE videos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+                file_path TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                title TEXT NOT NULL,
+                is_missing INTEGER NOT NULL DEFAULT 0,
+                added_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(id, library_id)
+            );
+            INSERT INTO libraries (name, view_mode, sort_order, created_at, updated_at)
+            VALUES ('Clips', 'flat', 0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+            PRAGMA user_version = 7;
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Run migration twice to verify idempotency
+    init_db(db_path)
+    init_db(db_path)
+
+    conn = connect(db_path)
+    try:
+        assert conn.execute("PRAGMA user_version;").fetchone()[0] == SCHEMA_VERSION
+        assert SCHEMA_VERSION == 8
+        cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(libraries);").fetchall()
+        }
+        assert "auto_seed_channel" in cols
+        assert "auto_seed_category" in cols
+    finally:
+        conn.close()
+
+    client = _make_client(tmp_path, db_name="v7.db")
+    libs = client.get("/api/libraries").json()
+    assert len(libs) == 1
+    assert libs[0]["auto_seed_channel"] is False
+    assert libs[0]["auto_seed_category"] is False
+
+    # Toggle and persist both flags via PATCH and verify across fresh app instance
+    patched = client.patch(
+        f"/api/libraries/{libs[0]['id']}",
+        json={"auto_seed_channel": True, "auto_seed_category": True},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["auto_seed_channel"] is True
+    assert patched.json()["auto_seed_category"] is True
+
+    restarted = _make_client(tmp_path, db_name="v7.db")
+    reloaded = restarted.get(f"/api/libraries/{libs[0]['id']}").json()
+    assert reloaded["auto_seed_channel"] is True
+    assert reloaded["auto_seed_category"] is True
+
+    # Toggle one off and verify the other stays enabled
+    patched_one = restarted.patch(
+        f"/api/libraries/{libs[0]['id']}",
+        json={"auto_seed_channel": False},
+    )
+    assert patched_one.status_code == 200
+    assert patched_one.json()["auto_seed_channel"] is False
+    assert patched_one.json()["auto_seed_category"] is True

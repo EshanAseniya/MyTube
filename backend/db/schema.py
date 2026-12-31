@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS libraries (
@@ -276,6 +276,14 @@ def init_connection(conn: sqlite3.Connection) -> None:
             str(row["name"])
             for row in conn.execute("PRAGMA table_info(libraries);").fetchall()
         }
+        if "auto_seed_channel" not in lib_cols:
+            conn.execute(
+                "ALTER TABLE libraries ADD COLUMN auto_seed_channel INTEGER NOT NULL DEFAULT 0;"
+            )
+        if "auto_seed_category" not in lib_cols:
+            conn.execute(
+                "ALTER TABLE libraries ADD COLUMN auto_seed_category INTEGER NOT NULL DEFAULT 0;"
+            )
         if "view_mode" not in lib_cols:
             conn.execute(
                 "ALTER TABLE libraries ADD COLUMN view_mode TEXT NOT NULL DEFAULT 'flat';"

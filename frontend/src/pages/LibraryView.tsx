@@ -12,6 +12,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
 import { FolderBrowser } from "../components/FolderBrowser";
 import { HistoryDrawer } from "../components/HistoryDrawer";
+import { LibraryModal } from "../components/LibraryModal";
 import { ManageTaxonomyModal } from "../components/ManageTaxonomyModal";
 import { Modal } from "../components/Modal";
 import { PreviewQueueBar } from "../components/PreviewQueueBar";
@@ -22,6 +23,7 @@ import { useBackgroundActivity } from "../hooks/useBackgroundActivity";
 import { useSettings } from "../hooks/useSettings";
 import type {
   Library,
+  LibraryCreatePayload,
   LibraryTaxonomy,
   LibraryViewMode,
   PlaybackSession,
@@ -37,7 +39,6 @@ interface LibraryViewProps {
   canGoBack: boolean;
   onBack: () => void;
   onHistoryOpenChange: (open: boolean) => void;
-  onEdit: (library: Library) => void;
   onVideosChanged?: () => void;
   onLibraryUpdated?: (library: Library) => void;
 }
@@ -76,30 +77,21 @@ export function LibraryView({
   canGoBack,
   onBack,
   onHistoryOpenChange,
-  onEdit,
   onVideosChanged,
   onLibraryUpdated,
 }: LibraryViewProps) {
   const { settings } = useSettings();
   const {
     getScanStatusForLibrary,
-    getScanErrorForLibrary,
-    getPreviewStatusForLibrary,
-    getPreviewErrorForLibrary,
     getLibraryEventState,
     refreshLibraryActivity,
     startScan,
     patchScanStatus,
     startPreviews,
-    pausePreviews,
-    resumePreviews,
-    cancelPreviews,
     clearLibraryErrors,
   } = useBackgroundActivity();
   const scanStatus = getScanStatusForLibrary(library.id);
-  const scanError = getScanErrorForLibrary(library.id);
-  const previewStatus = getPreviewStatusForLibrary(library.id);
-  const previewError = getPreviewErrorForLibrary(library.id);
+  const isScanRunning = scanStatus?.state === "running";
   const { scanRevision, previewRevision } = getLibraryEventState(library.id);
   const viewMode: LibraryViewMode = library.view_mode ?? "flat";
   const [switchingViewMode, setSwitchingViewMode] = useState(false);
@@ -130,17 +122,14 @@ export function LibraryView({
     scanRevision,
     previewRevision,
   });
-  const [seedChannel, setSeedChannel] = useState(library.auto_seed_channel);
-  const [seedCategory, setSeedCategory] = useState(library.auto_seed_category);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState>({
     kind: "closed",
   });
   const [deletingVideos, setDeletingVideos] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const [manageTaxonomyOpen, setManageTaxonomyOpen] = useState(false);
 
   useEffect(() => {
-    setSeedChannel(library.auto_seed_channel);
-    setSeedCategory(library.auto_seed_category);
     setFilters(DEFAULT_FILTERS);
     setDebouncedQuery("");
     setSelectedVideoId(null);
@@ -158,14 +147,10 @@ export function LibraryView({
     clearLibraryErrors(library.id);
     setFolderRefreshToken(0);
     setDeleteConfirm({ kind: "closed" });
+    setEditModalOpen(false);
     setManageTaxonomyOpen(false);
     setLoading(true);
-  }, [
-    library.id,
-    library.auto_seed_channel,
-    library.auto_seed_category,
-    clearLibraryErrors,
-  ]);
+  }, [library.id, clearLibraryErrors]);
 
   useEffect(() => {
     if (!filters.q.trim()) {
@@ -331,11 +316,29 @@ export function LibraryView({
   async function handleStartScan() {
     try {
       await startScan(library.id, {
-        auto_seed_channel: seedChannel,
-        auto_seed_category: seedCategory,
+        auto_seed_channel: library.auto_seed_channel,
+        auto_seed_category: library.auto_seed_category,
       });
     } catch {
       // Error state is managed by BackgroundActivityProvider.
+    }
+  }
+
+  async function handleSaveLibrarySettings(payload: LibraryCreatePayload) {
+    const updated = await updateLibrary(library.id, payload);
+    onLibraryUpdated?.(updated);
+    onVideosChanged?.();
+  }
+
+  async function handleRegeneratePreviewsFromModal() {
+    setPreviewBusy(true);
+    setEditModalOpen(false);
+    try {
+      await startPreviews(library.id, { force: true });
+    } catch {
+      // Error state is surfaced via BackgroundActivityProvider / PreviewQueueBar.
+    } finally {
+      setPreviewBusy(false);
     }
   }
 
@@ -356,17 +359,6 @@ export function LibraryView({
       );
     } finally {
       setSwitchingViewMode(false);
-    }
-  }
-
-  async function handlePreviewAction(action: () => Promise<unknown>) {
-    setPreviewBusy(true);
-    try {
-      await action();
-    } catch {
-      // Error state is managed by BackgroundActivityProvider.
-    } finally {
-      setPreviewBusy(false);
     }
   }
 
@@ -793,20 +785,6 @@ export function LibraryView({
                   Folders
                 </button>
               </div>
-              {library.missing_count > 0 && (
-                <button
-                  type="button"
-                  className="btn btn--danger-ghost btn--sm"
-                  onClick={() =>
-                    setDeleteConfirm({
-                      kind: "all_missing",
-                      count: library.missing_count,
-                    })
-                  }
-                >
-                  Clean Up Missing ({library.missing_count})
-                </button>
-              )}
               {viewMode === "flat" && (
                 <button
                   type="button"
@@ -823,65 +801,30 @@ export function LibraryView({
               )}
               <button
                 type="button"
-                className="btn btn--secondary btn--sm"
-                onClick={() => setManageTaxonomyOpen(true)}
+                className="btn btn--primary btn--sm"
+                onClick={() => void handleStartScan()}
+                disabled={library.folders.length === 0 || isScanRunning}
+                title={
+                  library.folders.length === 0
+                    ? "Add at least one root folder in Edit Library first"
+                    : "Scan library folders for new, updated, or missing videos (read-only)"
+                }
               >
-                Manage Taxonomy
+                {isScanRunning ? "Scanning…" : "Rescan Folders"}
               </button>
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
-                onClick={() => onEdit(library)}
+                onClick={() => setEditModalOpen(true)}
               >
                 Edit Library
               </button>
             </div>
           </div>
 
-      <div className="library-view__meta">
-        <span className="library-view__label">Root folders:</span>
-        {library.folders.length === 0 ? (
-          <span className="library-view__muted">None configured yet</span>
-        ) : (
-          <ul className="library-view__chips">
-            {library.folders.map((folder) => (
-              <li key={folder.id} className="library-view__chip">
-                {folder.path}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <ScanStatusBar libraryId={library.id} />
 
-      <ScanStatusBar
-        status={scanStatus}
-        autoSeedChannel={seedChannel}
-        autoSeedCategory={seedCategory}
-        onToggleSeedChannel={setSeedChannel}
-        onToggleSeedCategory={setSeedCategory}
-        onScan={() => void handleStartScan()}
-        disabled={library.folders.length === 0}
-        actionError={scanError}
-      />
-
-      <PreviewQueueBar
-        status={previewStatus}
-        busy={previewBusy}
-        actionError={previewError}
-        onStart={() => void handlePreviewAction(() => startPreviews(library.id))}
-        onRegenerate={() =>
-          void handlePreviewAction(() =>
-            startPreviews(library.id, { force: true })
-          )
-        }
-        onPause={() => void handlePreviewAction(() => pausePreviews(library.id))}
-        onResume={() =>
-          void handlePreviewAction(() => resumePreviews(library.id))
-        }
-        onCancel={() =>
-          void handlePreviewAction(() => cancelPreviews(library.id))
-        }
-      />
+      <PreviewQueueBar libraryId={library.id} />
 
       {playbackNotice && (
         <div className="library-view__notice" role="status">
@@ -1047,6 +990,21 @@ export function LibraryView({
             void handlePlayVideoById(videoId, fromStart)
           }
           onOpenVideoDetail={(videoId) => void handleOpenVideoDetailById(videoId)}
+        />
+      )}
+
+      {editModalOpen && (
+        <LibraryModal
+          mode="edit"
+          initialLibrary={library}
+          onClose={() => setEditModalOpen(false)}
+          onSave={handleSaveLibrarySettings}
+          onManageTaxonomy={() => setManageTaxonomyOpen(true)}
+          onRegeneratePreviews={handleRegeneratePreviewsFromModal}
+          regeneratingPreviews={previewBusy}
+          onCleanUpMissing={(count) =>
+            setDeleteConfirm({ kind: "all_missing", count })
+          }
         />
       )}
 

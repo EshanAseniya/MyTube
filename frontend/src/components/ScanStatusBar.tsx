@@ -1,134 +1,106 @@
-import type { ScanStatus } from "../types/models";
+import { useState } from "react";
+import { useBackgroundActivity } from "../hooks/useBackgroundActivity";
 import "./ScanStatusBar.css";
 
 interface ScanStatusBarProps {
-  status: ScanStatus | null;
-  autoSeedChannel: boolean;
-  autoSeedCategory: boolean;
-  onToggleSeedChannel: (checked: boolean) => void;
-  onToggleSeedCategory: (checked: boolean) => void;
-  onScan: () => void;
-  disabled?: boolean;
-  actionError?: string | null;
+  libraryId: number;
 }
 
-export function ScanStatusBar({
-  status,
-  autoSeedChannel,
-  autoSeedCategory,
-  onToggleSeedChannel,
-  onToggleSeedCategory,
-  onScan,
-  disabled = false,
-  actionError = null,
-}: ScanStatusBarProps) {
+export function ScanStatusBar({ libraryId }: ScanStatusBarProps) {
+  const { getScanStatusForLibrary, getScanErrorForLibrary } =
+    useBackgroundActivity();
+  const status = getScanStatusForLibrary(libraryId);
+  const actionError = getScanErrorForLibrary(libraryId);
+  const [dismissedSig, setDismissedSig] = useState<string | null>(null);
+
   const isRunning = status?.state === "running";
-  const total = status?.total_files ?? 0;
-  const processed = status?.processed_files ?? 0;
+  const errorMessage = actionError ?? status?.error ?? null;
+  const isErrored = status?.state === "failed" || Boolean(errorMessage);
+  const errorSig = `${status?.library_id ?? libraryId}|${status?.started_at ?? ""}|${status?.finished_at ?? ""}|${status?.state ?? ""}|${errorMessage ?? ""}`;
+
+  if (!isRunning && (!isErrored || dismissedSig === errorSig)) {
+    return null;
+  }
+
+  const total = Math.max(0, status?.total_files ?? 0);
+  const processed = Math.max(0, status?.processed_files ?? 0);
   const pct =
-    total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+    total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : null;
 
   return (
-    <div className="scan-bar" role="region" aria-label="Library scan controls">
-      <div className="scan-bar__top">
-        <div className="scan-bar__controls">
-          <button
-            type="button"
-            className="btn btn--primary btn--sm"
-            onClick={onScan}
-            disabled={disabled || isRunning}
-          >
-            {isRunning ? "Scanning..." : "Rescan Folders"}
-          </button>
-
-          <label className="scan-bar__toggle">
-            <input
-              type="checkbox"
-              checked={autoSeedChannel}
-              onChange={(event) => onToggleSeedChannel(event.target.checked)}
-              disabled={isRunning}
-            />
-            <span>Auto-seed Channel from parent folder</span>
-          </label>
-
-          <label className="scan-bar__toggle">
-            <input
-              type="checkbox"
-              checked={autoSeedCategory}
-              onChange={(event) => onToggleSeedCategory(event.target.checked)}
-              disabled={isRunning}
-            />
-            <span>Auto-seed Category from parent folder</span>
-          </label>
+    <div
+      className={`activity-strip${isErrored && !isRunning ? " activity-strip--error" : ""}`}
+      role={isErrored && !isRunning ? "alert" : "status"}
+      aria-live="polite"
+      aria-label="Folder scan progress"
+    >
+      <div className="activity-strip__row">
+        <div className="activity-strip__info">
+          <span
+            className={`activity-strip__dot${
+              isRunning
+                ? " activity-strip__dot--running"
+                : " activity-strip__dot--error"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="activity-strip__label">
+            {isRunning ? "Scanning folders" : "Folder scan failed"}
+          </span>
+          {isRunning && (
+            <>
+              <span className="activity-strip__count">
+                {processed}
+                {total > 0 ? ` / ${total}` : ""}
+              </span>
+              {pct !== null && (
+                <span className="activity-strip__metric">{pct}%</span>
+              )}
+              {status?.phase && (
+                <span className="activity-strip__badge">{status.phase}</span>
+              )}
+              {status?.current_file && (
+                <span
+                  className="activity-strip__current"
+                  title={status.current_file}
+                >
+                  {status.current_file}
+                </span>
+              )}
+            </>
+          )}
+          {!isRunning && errorMessage && (
+            <span className="activity-strip__message">{errorMessage}</span>
+          )}
         </div>
 
-        {status?.state === "completed" && (
-          <div className="scan-bar__summary">
-            <span className="scan-bar__stat scan-bar__stat--ok">
-              +{status.added} added
-            </span>
-            {status.relinked > 0 && (
-              <span className="scan-bar__stat scan-bar__stat--ok">
-                {status.relinked} relinked
-              </span>
-            )}
-            {status.updated > 0 && (
-              <span className="scan-bar__stat">{status.updated} updated</span>
-            )}
-            <span className="scan-bar__stat">{status.unchanged} unchanged</span>
-            {status.thumbs_generated > 0 && (
-              <span className="scan-bar__stat">
-                {status.thumbs_generated} thumbs
-              </span>
-            )}
-            {status.missing > 0 && (
-              <span className="scan-bar__stat scan-bar__stat--warn">
-                {status.missing} missing
-              </span>
-            )}
+        {!isRunning && (
+          <div className="activity-strip__actions">
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => setDismissedSig(errorSig)}
+            >
+              Dismiss
+            </button>
           </div>
         )}
       </div>
 
       {isRunning && (
-        <div className="scan-bar__progress-wrap">
-          <div className="scan-bar__progress-track">
-            <div
-              className="scan-bar__progress-fill"
-              style={{ width: `${total > 0 ? pct : 15}%` }}
-            />
-          </div>
-          <div className="scan-bar__status-line">
-            <span>
-              Phase: {status.phase} ({processed}
-              {total > 0 ? ` / ${total}` : ""})
-            </span>
-            {status.current_file && (
-              <span className="scan-bar__current" title={status.current_file}>
-                {status.current_file}
-              </span>
-            )}
-          </div>
+        <div className="activity-strip__track" aria-hidden="true">
+          <div
+            className={`activity-strip__fill${
+              pct === null ? " activity-strip__fill--indeterminate" : ""
+            }`}
+            style={{ width: `${pct !== null ? pct : 35}%` }}
+          />
         </div>
       )}
 
-      {(actionError || status?.error) && (
-        <div className="scan-bar__error" role="alert">
-          {actionError ?? status?.error}
-        </div>
-      )}
-
-      {status && status.warnings.length > 0 && (
-        <div className="scan-bar__warnings">
-          <strong>
-            Scan warnings ({status.warnings.length}
-            {status.warnings.length >= 50 ? "+" : ""})
-          </strong>
-          <ul className="scan-bar__warnings-list">
-            {status.warnings.slice(0, 5).map((warning, idx) => (
-              <li key={`${idx}-${warning}`}>{warning}</li>
-            ))}
-          </ul>
+      {isRunning && errorMessage && (
+        <div className="activity-strip__error-note" role="alert">
+          {errorMessage}
         </div>
       )}
     </div>

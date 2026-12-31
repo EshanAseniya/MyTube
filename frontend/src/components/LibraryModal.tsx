@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { pickFolder } from "../api/system";
 import type { Library, LibraryCreatePayload } from "../types/models";
+import { Modal } from "./Modal";
 import "./LibraryModal.css";
 
 interface LibraryModalProps {
@@ -8,6 +9,10 @@ interface LibraryModalProps {
   initialLibrary?: Library | null;
   onClose: () => void;
   onSave: (payload: LibraryCreatePayload) => Promise<void>;
+  onManageTaxonomy?: () => void;
+  onRegeneratePreviews?: () => Promise<void> | void;
+  onCleanUpMissing?: (count: number) => void;
+  regeneratingPreviews?: boolean;
 }
 
 export function LibraryModal({
@@ -15,7 +20,12 @@ export function LibraryModal({
   initialLibrary,
   onClose,
   onSave,
+  onManageTaxonomy,
+  onRegeneratePreviews,
+  onCleanUpMissing,
+  regeneratingPreviews = false,
 }: LibraryModalProps) {
+  const formId = useId();
   const [name, setName] = useState(initialLibrary?.name ?? "");
   const [folders, setFolders] = useState<string[]>(
     initialLibrary?.folders.map((folder) => folder.path) ?? []
@@ -32,15 +42,16 @@ export function LibraryModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !saving && !browsing) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, saving, browsing]);
+  const missingCount = initialLibrary?.missing_count ?? 0;
+  const videoCount = initialLibrary?.video_count ?? 0;
+  const showMaintenance =
+    mode === "edit" &&
+    Boolean(
+      onManageTaxonomy ||
+        onRegeneratePreviews ||
+        (onCleanUpMissing && missingCount > 0)
+    );
+  const busy = saving || browsing;
 
   function addFolderPath(rawPath: string): boolean {
     const cleaned = rawPath.trim().replace(/^"+|"+$/g, "");
@@ -130,157 +141,237 @@ export function LibraryModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !saving && !browsing) {
+    <Modal
+      open
+      size="md"
+      title={mode === "create" ? "Create Library" : "Edit Library"}
+      closeOnBackdrop={!busy}
+      onClose={() => {
+        if (!busy) {
           onClose();
         }
       }}
-    >
-      <div
-        className="library-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="library-modal-title"
-      >
-        <header className="library-modal__header">
-          <h2 id="library-modal-title" className="library-modal__title">
-            {mode === "create" ? "Create Library" : "Edit Library"}
-          </h2>
+      footer={
+        <>
           <button
             type="button"
-            className="library-modal__close"
+            className="btn btn--secondary btn--sm"
             onClick={onClose}
-            disabled={saving || browsing}
-            aria-label="Close"
+            disabled={busy}
           >
-            ×
+            Cancel
           </button>
-        </header>
+          <button
+            type="submit"
+            form={formId}
+            className="btn btn--primary btn--sm"
+            disabled={busy}
+          >
+            {saving
+              ? "Saving..."
+              : mode === "create"
+                ? "Create Library"
+                : "Save Changes"}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="library-modal__form" onSubmit={handleSubmit}>
+        <label className="field">
+          <span className="field__label">Library Name</span>
+          <span className="field__desc">
+            Display name shown in the sidebar and library picker.
+          </span>
+          <input
+            type="text"
+            className="field__input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g., Films, Gaming"
+            maxLength={100}
+            autoFocus
+          />
+        </label>
 
-        <form className="library-modal__form" onSubmit={handleSubmit}>
-          <label className="field">
-            <span className="field__label">Library Name</span>
+        <div className="field">
+          <span className="field__label">Root Folders</span>
+          <span className="field__desc">
+            Folders indexed during scans. Your video files on disk are strictly
+            read-only.
+          </span>
+          <div className="folder-adder">
             <input
               type="text"
               className="field__input"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="e.g., Films, Gaming"
-              maxLength={100}
-              autoFocus
+              value={folderInput}
+              onChange={(event) => {
+                setFolderInput(event.target.value);
+                if (folderError) setFolderError(null);
+              }}
+              onKeyDown={handleFolderInputKeyDown}
+              placeholder="e.g., D:\Videos\Films"
             />
-          </label>
-
-          <div className="field">
-            <span className="field__label">Root Folders</span>
-            <div className="folder-adder">
-              <input
-                type="text"
-                className="field__input"
-                value={folderInput}
-                onChange={(event) => {
-                  setFolderInput(event.target.value);
-                  if (folderError) setFolderError(null);
-                }}
-                onKeyDown={handleFolderInputKeyDown}
-                placeholder="e.g., D:\Videos\Films"
-              />
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={() => void handleBrowseFolder()}
-                disabled={browsing || saving}
-              >
-                {browsing ? "Browsing..." : "Browse…"}
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={handleAddFolder}
-                disabled={browsing || saving}
-              >
-                Add
-              </button>
-            </div>
-            {folderError && (
-              <p className="field__error" role="alert">
-                {folderError}
-              </p>
-            )}
-            {folders.length === 0 ? (
-              <p className="field__hint">
-                No folders added yet. Click Browse… to choose a folder or paste
-                a path and click Add.
-              </p>
-            ) : (
-              <ul className="folder-list">
-                {folders.map((folder, index) => (
-                  <li key={`${folder}-${index}`} className="folder-list__item">
-                    <span className="folder-list__path">{folder}</span>
-                    <button
-                      type="button"
-                      className="folder-list__remove"
-                      onClick={() => handleRemoveFolder(index)}
-                      aria-label={`Remove ${folder}`}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <fieldset className="seed-options">
-            <legend className="field__label">
-              Scan Auto-Seeding (optional)
-            </legend>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={autoSeedChannel}
-                onChange={(event) => setAutoSeedChannel(event.target.checked)}
-              />
-              <span>Auto-fill Channel from immediate parent folder</span>
-            </label>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={autoSeedCategory}
-                onChange={(event) => setAutoSeedCategory(event.target.checked)}
-              />
-              <span>Auto-fill Category from immediate parent folder</span>
-            </label>
-          </fieldset>
-
-          {error && <p className="library-modal__error">{error}</p>}
-
-          <footer className="library-modal__actions">
             <button
               type="button"
-              className="btn btn--secondary"
-              onClick={onClose}
-              disabled={saving || browsing}
+              className="btn btn--secondary btn--sm"
+              onClick={() => void handleBrowseFolder()}
+              disabled={busy}
             >
-              Cancel
+              {browsing ? "Browsing..." : "Browse…"}
             </button>
             <button
-              type="submit"
-              className="btn btn--primary"
-              disabled={saving || browsing}
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={handleAddFolder}
+              disabled={busy}
             >
-              {saving
-                ? "Saving..."
-                : mode === "create"
-                  ? "Create Library"
-                  : "Save Changes"}
+              Add
             </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+          </div>
+          {folderError && (
+            <p className="field__error" role="alert">
+              {folderError}
+            </p>
+          )}
+          {folders.length === 0 ? (
+            <p className="field__hint">
+              No folders added yet. Click Browse… to choose a folder or paste a
+              path and click Add.
+            </p>
+          ) : (
+            <ul className="folder-list">
+              {folders.map((folder, index) => (
+                <li key={`${folder}-${index}`} className="folder-list__item">
+                  <span className="folder-list__path">{folder}</span>
+                  <button
+                    type="button"
+                    className="folder-list__remove"
+                    onClick={() => handleRemoveFolder(index)}
+                    aria-label={`Remove ${folder}`}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <fieldset className="seed-options">
+          <legend className="field__label">Scan Auto-Seeding</legend>
+          <label className="checkbox-option">
+            <input
+              type="checkbox"
+              checked={autoSeedChannel}
+              onChange={(event) => setAutoSeedChannel(event.target.checked)}
+            />
+            <span className="checkbox-option__text">
+              <span className="checkbox-option__title">
+                Auto-seed Channel from parent folder
+              </span>
+              <span className="checkbox-option__desc">
+                Saved for this library and applied automatically on Rescan
+                Folders.
+              </span>
+            </span>
+          </label>
+          <label className="checkbox-option">
+            <input
+              type="checkbox"
+              checked={autoSeedCategory}
+              onChange={(event) => setAutoSeedCategory(event.target.checked)}
+            />
+            <span className="checkbox-option__text">
+              <span className="checkbox-option__title">
+                Auto-seed Category from parent folder
+              </span>
+              <span className="checkbox-option__desc">
+                Saved for this library and adds the immediate parent folder as a
+                Category on scan.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+
+        {showMaintenance && (
+          <fieldset className="library-maintenance">
+            <legend className="field__label">Maintenance</legend>
+
+            {onManageTaxonomy && (
+              <div className="maintenance-row">
+                <div className="maintenance-row__text">
+                  <span className="maintenance-row__title">
+                    Manage Taxonomy
+                  </span>
+                  <span className="maintenance-row__desc">
+                    Delete or prune unused Tags, People, Channels, and
+                    Categories.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={onManageTaxonomy}
+                  disabled={busy}
+                >
+                  Manage Taxonomy
+                </button>
+              </div>
+            )}
+
+            {onRegeneratePreviews && (
+              <div className="maintenance-row">
+                <div className="maintenance-row__text">
+                  <span className="maintenance-row__title">
+                    Regenerate Hover Previews
+                  </span>
+                  <span className="maintenance-row__desc">
+                    Re-encode all hover previews using current quality and
+                    hardware settings.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={() => void onRegeneratePreviews()}
+                  disabled={busy || regeneratingPreviews || videoCount === 0}
+                  title={
+                    videoCount === 0
+                      ? "Scan videos before regenerating hover previews"
+                      : "Re-encode all hover previews in the background"
+                  }
+                >
+                  {regeneratingPreviews ? "Starting…" : "Regenerate Previews"}
+                </button>
+              </div>
+            )}
+
+            {onCleanUpMissing && missingCount > 0 && (
+              <div className="maintenance-row">
+                <div className="maintenance-row__text">
+                  <span className="maintenance-row__title">
+                    Clean Up Missing ({missingCount})
+                  </span>
+                  <span className="maintenance-row__desc">
+                    Remove missing video entries and cached metadata without
+                    touching disk files.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost btn--sm"
+                  onClick={() => onCleanUpMissing(missingCount)}
+                  disabled={busy}
+                >
+                  Clean Up Missing
+                </button>
+              </div>
+            )}
+          </fieldset>
+        )}
+
+        {error && <p className="library-modal__error">{error}</p>}
+      </form>
+    </Modal>
   );
 }

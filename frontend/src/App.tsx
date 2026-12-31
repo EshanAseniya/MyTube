@@ -536,7 +536,6 @@ export function App() {
             canGoBack={canGoBack}
             onBack={handleGoBack}
             onHistoryOpenChange={setHistoryOpen}
-            onEdit={(library) => setModal({ kind: "edit", library })}
             onVideosChanged={loadLibraries}
             onLibraryUpdated={handleLibraryUpdated}
           />

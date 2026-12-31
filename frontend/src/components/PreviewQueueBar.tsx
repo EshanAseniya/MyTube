@@ -1,95 +1,159 @@
-import type { PreviewQueueStatus } from "../types/models";
+import { useState } from "react";
+import { useBackgroundActivity } from "../hooks/useBackgroundActivity";
+import "./ScanStatusBar.css";
 import "./PreviewQueueBar.css";
 
 interface PreviewQueueBarProps {
-  status: PreviewQueueStatus | null;
-  busy?: boolean;
-  actionError?: string | null;
-  onStart: () => void;
-  onRegenerate?: () => void;
-  onPause: () => void;
-  onResume: () => void;
-  onCancel: () => void;
+  libraryId: number;
 }
 
-export function PreviewQueueBar({
-  status,
-  busy = false,
-  actionError = null,
-  onStart,
-  onRegenerate,
-  onPause,
-  onResume,
-  onCancel,
-}: PreviewQueueBarProps) {
-  const state = status?.state ?? "idle";
-  const total = status?.total_videos ?? 0;
-  const ready = status?.ready_videos ?? 0;
-  const queued = status?.queued ?? 0;
-  const failed = status?.failed ?? 0;
-  const pct = total > 0 ? Math.min(100, Math.round((ready / total) * 100)) : 0;
+export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
+  const {
+    getPreviewStatusForLibrary,
+    getPreviewErrorForLibrary,
+    startPreviews,
+    pausePreviews,
+    resumePreviews,
+    cancelPreviews,
+  } = useBackgroundActivity();
+  const status = getPreviewStatusForLibrary(libraryId);
+  const actionError = getPreviewErrorForLibrary(libraryId);
+  const [busy, setBusy] = useState(false);
+  const [dismissedSig, setDismissedSig] = useState<string | null>(null);
 
+  const state = status?.state ?? "idle";
   const isRunning = state === "running";
   const isPaused = state === "paused";
-  const isMissingBinary = state === "binary_missing" || status?.binary_missing;
-  const canStart = total > 0 && (ready < total || failed > 0);
+  const isMissingBinary =
+    state === "binary_missing" || Boolean(status?.binary_missing);
+  const failed = Math.max(0, status?.failed ?? 0);
+  const total = Math.max(0, status?.total_videos ?? 0);
+  const ready = Math.max(0, status?.ready_videos ?? 0);
+  const queued = Math.max(0, status?.queued ?? 0);
+  const active = Math.max(0, status?.active ?? 0);
+  const completed = Math.max(0, status?.completed ?? 0);
+  const skipped = Math.max(0, status?.skipped ?? 0);
 
-  let badgeLabel: string | null = null;
-  let badgeModifier = "";
-  if (isRunning) {
-    badgeLabel = queued > 0 ? `Generating (${queued} left)` : "Generating";
-  } else if (isPaused) {
-    badgeLabel = queued > 0 ? `Paused (${queued} left)` : "Paused";
-    badgeModifier = "preview-bar__badge--warn";
-  } else if (isMissingBinary) {
-    badgeLabel = "ffmpeg.exe missing";
-    badgeModifier = "preview-bar__badge--warn";
-  } else if (state === "cancelled") {
-    badgeLabel = "Cancelled";
-  } else if (total > 0 && ready >= total) {
-    badgeLabel = "All ready";
-    badgeModifier = "preview-bar__badge--ok";
+  const hasFailures = !isRunning && !isPaused && failed > 0;
+  const errorMessage =
+    actionError ?? (isMissingBinary ? status?.error ?? null : null);
+  const isErrored = Boolean(errorMessage) || isMissingBinary || hasFailures;
+  const errorSig = `${status?.library_id ?? libraryId}|${status?.started_at ?? ""}|${status?.finished_at ?? ""}|${state}|${failed}|${errorMessage ?? ""}`;
+
+  if (
+    !isRunning &&
+    !isPaused &&
+    (!isErrored || dismissedSig === errorSig)
+  ) {
+    return null;
+  }
+
+  // When regenerating existing previews (force: true), ready_videos is already
+  // at total_videos, so track per-job completion instead to show 0% -> 100%.
+  const jobDone = completed + skipped + failed;
+  const jobTotal = jobDone + queued + active;
+  const isRegenerating = (isRunning || isPaused) && ready >= total && jobTotal > 0;
+  const displayDone = isRegenerating ? jobDone : ready;
+  const displayTotal = isRegenerating ? jobTotal : total;
+  const pct =
+    displayTotal > 0
+      ? Math.min(100, Math.round((displayDone / displayTotal) * 100))
+      : null;
+
+  const isErrorOnly = !isRunning && !isPaused;
+  const label = isPaused
+    ? "Hover previews paused"
+    : isRunning
+      ? isRegenerating
+        ? "Regenerating hover previews"
+        : "Generating hover previews"
+      : isMissingBinary
+        ? "ffmpeg.exe missing"
+        : hasFailures
+          ? "Preview generation finished with errors"
+          : "Hover preview error";
+
+  async function runAction(action: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await action();
+    } catch {
+      // Error state is surfaced via BackgroundActivityProvider.
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div
-      className="preview-bar"
-      role="region"
-      aria-label="Hover preview queue controls"
+      className={`activity-strip${
+        isPaused
+          ? " activity-strip--paused"
+          : isErrorOnly
+            ? " activity-strip--error"
+            : ""
+      }`}
+      role={isErrorOnly ? "alert" : "status"}
+      aria-live="polite"
+      aria-label="Hover preview queue progress"
     >
-      <div className="preview-bar__row">
-        <div className="preview-bar__info">
-          <span className="preview-bar__label">Hover previews</span>
-          <span className="preview-bar__count">
-            {ready} / {total} ready
-          </span>
-          {badgeLabel && (
-            <span className={`preview-bar__badge ${badgeModifier}`}>
-              {badgeLabel}
+      <div className="activity-strip__row">
+        <div className="activity-strip__info">
+          <span
+            className={`activity-strip__dot${
+              isRunning
+                ? " activity-strip__dot--running"
+                : isPaused
+                  ? " activity-strip__dot--paused"
+                  : " activity-strip__dot--error"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="activity-strip__label">{label}</span>
+          {(isRunning || isPaused) && displayTotal > 0 && (
+            <>
+              <span className="activity-strip__count">
+                {displayDone} / {displayTotal}
+              </span>
+              {pct !== null && (
+                <span className="activity-strip__metric">{pct}%</span>
+              )}
+            </>
+          )}
+          {(isRunning || isPaused) && queued > 0 && (
+            <span
+              className={`activity-strip__badge${
+                isPaused ? " activity-strip__badge--warn" : ""
+              }`}
+            >
+              {queued} left
             </span>
           )}
           {failed > 0 && (
-            <span className="preview-bar__badge preview-bar__badge--warn">
+            <span className="activity-strip__badge activity-strip__badge--warn">
               {failed} failed
             </span>
           )}
           {isRunning && status?.current_file && (
             <span
-              className="preview-bar__current"
+              className="activity-strip__current"
               title={status.current_file}
             >
               {status.current_file}
             </span>
           )}
+          {isErrorOnly && errorMessage && (
+            <span className="activity-strip__message">{errorMessage}</span>
+          )}
         </div>
 
-        <div className="preview-bar__actions">
+        <div className="activity-strip__actions">
           {isRunning ? (
             <>
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
-                onClick={onPause}
+                onClick={() => void runAction(() => pausePreviews(libraryId))}
                 disabled={busy}
               >
                 Pause
@@ -97,7 +161,7 @@ export function PreviewQueueBar({
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
-                onClick={onCancel}
+                onClick={() => void runAction(() => cancelPreviews(libraryId))}
                 disabled={busy}
               >
                 Cancel
@@ -108,7 +172,7 @@ export function PreviewQueueBar({
               <button
                 type="button"
                 className="btn btn--primary btn--sm"
-                onClick={onResume}
+                onClick={() => void runAction(() => resumePreviews(libraryId))}
                 disabled={busy}
               >
                 Resume
@@ -116,7 +180,7 @@ export function PreviewQueueBar({
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
-                onClick={onCancel}
+                onClick={() => void runAction(() => cancelPreviews(libraryId))}
                 disabled={busy}
               >
                 Cancel
@@ -124,65 +188,46 @@ export function PreviewQueueBar({
             </>
           ) : (
             <>
-              {canStart && (
+              {hasFailures && !isMissingBinary && (
                 <button
                   type="button"
                   className="btn btn--secondary btn--sm"
-                  onClick={onStart}
+                  onClick={() => void runAction(() => startPreviews(libraryId))}
                   disabled={busy}
-                  title="Generate muted H.264 MP4 hover previews in the background"
                 >
-                  {failed > 0 && ready >= total
-                    ? "Retry Previews"
-                    : "Generate Previews"}
+                  Retry Failed
                 </button>
               )}
-              {!canStart && total === 0 && (
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  onClick={onStart}
-                  disabled
-                  title="Scan videos before generating hover previews"
-                >
-                  Generate Previews
-                </button>
-              )}
-              {onRegenerate && total > 0 && ready > 0 && (
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  onClick={onRegenerate}
-                  disabled={busy}
-                  title="Re-encode all hover previews as H.264 MP4 using current quality settings"
-                >
-                  Regenerate Previews
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => setDismissedSig(errorSig)}
+              >
+                Dismiss
+              </button>
             </>
           )}
         </div>
       </div>
 
-      {total > 0 && (isRunning || isPaused || ready > 0) && (
-        <div
-          className="preview-bar__track"
-          aria-hidden="true"
-        >
+      {(isRunning || isPaused) && (
+        <div className="activity-strip__track" aria-hidden="true">
           <div
-            className="preview-bar__fill"
-            style={{ width: `${pct}%` }}
+            className={`activity-strip__fill${
+              isPaused ? " activity-strip__fill--paused" : ""
+            }${pct === null ? " activity-strip__fill--indeterminate" : ""}`}
+            style={{ width: `${pct !== null ? pct : 35}%` }}
           />
         </div>
       )}
 
-      {(actionError || (isMissingBinary && status?.error)) && (
-        <div className="preview-bar__error" role="alert">
-          {actionError ?? status?.error}
+      {(isRunning || isPaused) && actionError && (
+        <div className="activity-strip__error-note" role="alert">
+          {actionError}
         </div>
       )}
 
-      {status && status.warnings.length > 0 && (
+      {status && status.warnings.length > 0 && (isRunning || isPaused || hasFailures) && (
         <div className="preview-bar__warnings">
           {status.warnings[status.warnings.length - 1]}
           {status.warnings.length > 1 && (

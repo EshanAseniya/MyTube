@@ -134,6 +134,17 @@
   background-color: var(--color-surface-hover);
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background-color: var(--color-overlay);
+}
+
 .confirm-dialog {
   width: 100%;
   max-width: 440px;
