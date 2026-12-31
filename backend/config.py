@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 APP_NAME = "MyTube"
+APP_VERSION = "0.1.0"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT_DIR / "bin"
@@ -45,13 +46,17 @@ class BinaryInfo:
 BINARY_SPECS: dict[str, BinarySpec] = {
     "ffmpeg": BinarySpec(
         name="ffmpeg",
-        candidates=(Path("ffmpeg.exe"),),
+        candidates=(Path("ffmpeg.exe"), Path("ffmpeg") / "ffmpeg.exe"),
         expected_path="./bin/ffmpeg.exe",
         download_hint="gyan.dev/ffmpeg/builds (static essentials)",
     ),
     "ffprobe": BinarySpec(
         name="ffprobe",
-        candidates=(Path("ffprobe.exe"),),
+        candidates=(
+            Path("ffprobe.exe"),
+            Path("ffmpeg") / "ffprobe.exe",
+            Path("ffprobe") / "ffprobe.exe",
+        ),
         expected_path="./bin/ffprobe.exe",
         download_hint="gyan.dev/ffmpeg/builds (static essentials)",
     ),
@@ -64,14 +69,89 @@ BINARY_SPECS: dict[str, BinarySpec] = {
 }
 
 
-def get_bin_dir() -> Path:
-    override = os.environ.get("MYTUBE_BIN_DIR")
-    return Path(override) if override else BIN_DIR
+def _env_path(var_name: str) -> Path | None:
+    raw = os.environ.get(var_name, "").strip()
+    return Path(raw) if raw else None
 
 
-def get_db_path() -> Path:
-    override = os.environ.get("MYTUBE_DB_PATH")
-    return Path(override) if override else DB_PATH
+def get_app_dir() -> Path:
+    """Return the read-only application root (MYTUBE_APP_DIR or repo ROOT_DIR)."""
+    override = _env_path("MYTUBE_APP_DIR")
+    return override if override is not None else ROOT_DIR
+
+
+def get_data_dir() -> Path:
+    """Return the writable data root (MYTUBE_DATA_DIR or repo ROOT_DIR in dev mode)."""
+    override = _env_path("MYTUBE_DATA_DIR")
+    return override if override is not None else ROOT_DIR
+
+
+def is_installed_mode(data_dir: Path | None = None) -> bool:
+    """True when running with an explicit writable data directory separate from dev defaults."""
+    return data_dir is not None or _env_path("MYTUBE_DATA_DIR") is not None
+
+
+def get_bin_dir(app_dir: Path | None = None) -> Path:
+    if app_dir is not None:
+        return app_dir / "bin"
+    override = _env_path("MYTUBE_BIN_DIR")
+    if override is not None:
+        return override
+    return get_app_dir() / "bin"
+
+
+def get_frontend_dist_dir(app_dir: Path | None = None) -> Path:
+    base = app_dir if app_dir is not None else get_app_dir()
+    return base / "frontend" / "dist"
+
+
+def get_db_path(data_dir: Path | None = None) -> Path:
+    if data_dir is not None:
+        return data_dir / "mytube.db"
+    override = _env_path("MYTUBE_DB_PATH")
+    if override is not None:
+        return override
+    return get_data_dir() / "mytube.db"
+
+
+def get_cache_dir(data_dir: Path | None = None) -> Path:
+    if data_dir is not None:
+        return data_dir / "cache"
+    env_data = _env_path("MYTUBE_DATA_DIR")
+    if env_data is not None:
+        return env_data / "cache"
+    return CACHE_DIR
+
+
+def get_mpv_config_dir(data_dir: Path | None = None) -> Path:
+    if data_dir is not None:
+        return data_dir / "mpv"
+    env_data = _env_path("MYTUBE_DATA_DIR")
+    if env_data is not None:
+        return env_data / "mpv"
+    return CACHE_DIR / "mpv"
+
+
+def get_logs_dir(data_dir: Path | None = None) -> Path:
+    if data_dir is not None:
+        return data_dir / "logs"
+    env_data = _env_path("MYTUBE_DATA_DIR")
+    if env_data is not None:
+        return env_data / "logs"
+    return CACHE_DIR / "logs"
+
+
+def get_backups_dir(data_dir: Path | None = None) -> Path:
+    if data_dir is not None:
+        return data_dir / "backups"
+    env_data = _env_path("MYTUBE_DATA_DIR")
+    if env_data is not None:
+        return env_data / "backups"
+    return CACHE_DIR / "backups"
+
+
+def get_server_pid_file(data_dir: Path | None = None) -> Path:
+    return get_cache_dir(data_dir) / "mytube-server.pid"
 
 
 def resolve_binary(name: str, bin_dir: Path | None = None) -> BinaryInfo:

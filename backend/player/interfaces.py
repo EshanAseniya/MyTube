@@ -24,6 +24,7 @@ class LaunchRequest:
     window_geometry: str | None = None
     autofit_larger: str | None = None
     input_conf_path: Path | None = None
+    mpv_config_dir: Path | None = None
 
 
 @dataclass(frozen=True)

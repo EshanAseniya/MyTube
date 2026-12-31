@@ -98,6 +98,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         value_type="bool",
         description="Start the MyTube background server quietly on Windows sign-in.",
     ),
+    "app.close_to_tray": SettingSpec(
+        key="app.close_to_tray",
+        default=True,
+        value_type="bool",
+        description="Minimize MyTube to the system tray instead of quitting when closing the window.",
+    ),
     "playback.default_click_action": SettingSpec(
         key="playback.default_click_action",
         default="from_start",

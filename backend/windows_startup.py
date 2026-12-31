@@ -39,7 +39,19 @@ def resolve_pythonw(
 def build_startup_command(
     root_dir: Path = ROOT_DIR,
     which_fn: Callable[[str], str | None] = shutil.which,
+    app_exe: str | Path | None = None,
 ) -> str:
+    resolved_app_exe = (
+        str(app_exe).strip()
+        if app_exe is not None
+        else os.environ.get("MYTUBE_APP_EXE", "").strip()
+    )
+    if resolved_app_exe:
+        exe_path = Path(resolved_app_exe)
+        if not exe_path.is_file():
+            raise WindowsStartupError(f"App executable not found: {exe_path}")
+        return f'"{exe_path}" --minimized'
+
     pythonw = resolve_pythonw(root_dir, which_fn=which_fn)
     launcher_pyw = root_dir / "scripts" / "launch.pyw"
     if not launcher_pyw.is_file():

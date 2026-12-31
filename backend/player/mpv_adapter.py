@@ -219,6 +219,7 @@ def build_mpv_command(
     window_geometry: str | None = None,
     autofit_larger: str | None = None,
     input_conf_path: Path | None = None,
+    config_dir: Path | None = None,
     extra_args: tuple[str, ...] = (),
 ) -> list[str]:
     cmd = [
@@ -231,6 +232,8 @@ def build_mpv_command(
     is_vo_null = any(arg.startswith("--vo=null") for arg in extra_args)
     if not is_vo_null:
         cmd.append("--force-window=immediate")
+        if config_dir is not None:
+            cmd.append(f"--config-dir={config_dir}")
         if window_geometry:
             cmd.append(f"--geometry={window_geometry}")
         if autofit_larger:
@@ -439,6 +442,7 @@ class MpvPlayerAdapter:
             window_geometry=request.window_geometry,
             autofit_larger=request.autofit_larger,
             input_conf_path=request.input_conf_path,
+            config_dir=request.mpv_config_dir,
             extra_args=self._extra_args,
         )
 

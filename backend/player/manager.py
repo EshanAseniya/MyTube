@@ -4,7 +4,7 @@ import os
 import uuid
 from pathlib import Path
 
-from backend.config import CACHE_DIR
+from backend.config import get_cache_dir, get_mpv_config_dir
 from backend.db.history_repo import (
     compute_start_position,
     delete_view_history_entry,
@@ -32,16 +32,15 @@ def make_mpv_pipe_name(session_id: str) -> str:
     return rf"\\.\pipe\mytube-mpv-{session_id}"
 
 
-def ensure_managed_input_conf(cache_dir: Path) -> Path:
-    mpv_dir = cache_dir / "mpv"
-    mpv_dir.mkdir(parents=True, exist_ok=True)
-    target = mpv_dir / "input.conf"
+def ensure_managed_input_conf(mpv_config_dir: Path) -> Path:
+    mpv_config_dir.mkdir(parents=True, exist_ok=True)
+    target = mpv_config_dir / "mytube-input.conf"
     try:
         if target.is_file() and target.read_text(encoding="utf-8") == DEFAULT_MPV_INPUT_CONF:
             return target
     except OSError:
         pass
-    tmp = mpv_dir / f"input.{uuid.uuid4().hex}.tmp"
+    tmp = mpv_config_dir / f"mytube-input.{uuid.uuid4().hex}.tmp"
     tmp.write_text(DEFAULT_MPV_INPUT_CONF, encoding="utf-8")
     os.replace(tmp, target)
     return target
@@ -53,10 +52,17 @@ class PlaybackManager:
         db_path: Path,
         adapter: PlayerAdapter,
         cache_dir: Path | None = None,
+        mpv_config_dir: Path | None = None,
     ) -> None:
         self._db_path = db_path
         self._adapter = adapter
-        self._cache_dir = cache_dir if cache_dir is not None else CACHE_DIR
+        self._cache_dir = cache_dir if cache_dir is not None else get_cache_dir()
+        if mpv_config_dir is not None:
+            self._mpv_config_dir = mpv_config_dir
+        elif cache_dir is not None:
+            self._mpv_config_dir = cache_dir / "mpv"
+        else:
+            self._mpv_config_dir = get_mpv_config_dir()
 
     def play_video(
         self,
@@ -94,10 +100,16 @@ class PlaybackManager:
         window_height = int(settings["player.window_height"])
         window_geometry = f"{window_width}x{window_height}"
         autofit_larger = "85%x85%"
+        mpv_config_dir: Path | None = self._mpv_config_dir
+        try:
+            self._mpv_config_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            mpv_config_dir = None
+
         input_conf_path: Path | None = None
-        if settings["player.double_click_pause"]:
+        if settings["player.double_click_pause"] and mpv_config_dir is not None:
             try:
-                input_conf_path = ensure_managed_input_conf(self._cache_dir)
+                input_conf_path = ensure_managed_input_conf(mpv_config_dir)
             except OSError:
                 input_conf_path = None
 
@@ -130,6 +142,7 @@ class PlaybackManager:
             window_geometry=window_geometry,
             autofit_larger=autofit_larger,
             input_conf_path=input_conf_path,
+            mpv_config_dir=mpv_config_dir,
         )
 
         def _on_progress(

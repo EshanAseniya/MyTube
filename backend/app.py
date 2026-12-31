@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,10 +25,15 @@ from backend.api.routes_taxonomy import build_taxonomy_router
 from backend.api.routes_videos import build_videos_router
 from backend.config import (
     APP_NAME,
-    CACHE_DIR,
-    FRONTEND_DIST_DIR,
+    APP_VERSION,
+    get_backups_dir,
+    get_bin_dir,
     get_binaries_status,
+    get_cache_dir,
+    get_data_dir,
     get_db_path,
+    get_frontend_dist_dir,
+    get_mpv_config_dir,
 )
 from backend.db.schema import init_db
 from backend.db.settings_repo import get_setting
@@ -50,8 +57,10 @@ class BinaryStatusModel(BaseModel):
 
 class HealthResponse(BaseModel):
     app_name: str
+    app_version: str
     status: Literal["ok"]
     pid: int
+    data_dir: str
     binaries: dict[str, BinaryStatusModel]
 
 
@@ -70,10 +79,15 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 def create_app(
     *,
+    app_dir: Path | None = None,
+    data_dir: Path | None = None,
     bin_dir: Path | None = None,
     cache_dir: Path | None = None,
+    mpv_config_dir: Path | None = None,
+    backups_dir: Path | None = None,
     dist_dir: Path | None = None,
     db_path: Path | None = None,
+    auth_token: str | None = None,
     media_processor: MediaProcessor | None = None,
     player_adapter: PlayerAdapter | None = None,
     folder_picker: FolderPickerFn | None = None,
@@ -81,17 +95,36 @@ def create_app(
     shutdown_callback: Callable[[], None] | None = None,
     restart_callback: Callable[[], None] | None = None,
 ) -> FastAPI:
-    resolved_db = db_path if db_path is not None else get_db_path()
-    init_db(resolved_db)
+    resolved_data_dir = data_dir if data_dir is not None else get_data_dir()
+    resolved_bin = bin_dir if bin_dir is not None else get_bin_dir(app_dir)
+    resolved_db = db_path if db_path is not None else get_db_path(data_dir)
+    resolved_backups = (
+        backups_dir
+        if backups_dir is not None
+        else (get_backups_dir(data_dir) if db_path is None else None)
+    )
+    init_db(resolved_db, backups_dir=resolved_backups)
 
-    resolved_cache = cache_dir if cache_dir is not None else CACHE_DIR
+    resolved_cache = cache_dir if cache_dir is not None else get_cache_dir(data_dir)
     resolved_cache.mkdir(parents=True, exist_ok=True)
+
+    resolved_mpv_config = (
+        mpv_config_dir
+        if mpv_config_dir is not None
+        else (resolved_cache / "mpv" if cache_dir is not None else get_mpv_config_dir(data_dir))
+    )
+
+    effective_token = (
+        auth_token.strip()
+        if auth_token is not None
+        else os.environ.get("MYTUBE_AUTH_TOKEN", "").strip()
+    ) or None
 
     processor = (
         media_processor
         if media_processor is not None
         else FFmpegMediaProcessor(
-            bin_dir=bin_dir,
+            bin_dir=resolved_bin,
             hardware_accel_provider=lambda: str(
                 get_setting(resolved_db, "media.hardware_accel")
             ),
@@ -114,12 +147,13 @@ def create_app(
     resolved_player = (
         player_adapter
         if player_adapter is not None
-        else MpvPlayerAdapter(bin_dir=bin_dir)
+        else MpvPlayerAdapter(bin_dir=resolved_bin)
     )
     playback_manager = PlaybackManager(
         db_path=resolved_db,
         adapter=resolved_player,
         cache_dir=resolved_cache,
+        mpv_config_dir=resolved_mpv_config,
     )
 
     @asynccontextmanager
@@ -146,24 +180,64 @@ def create_app(
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
             response.headers["Pragma"] = "no-cache"
         return response
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+
+    if effective_token is not None:
+
+        @app.middleware("http")
+        async def require_auth_token(request: Request, call_next):
+            if request.method.upper() == "OPTIONS":
+                return await call_next(request)
+            path = request.url.path
+            if path == "/api" or path.startswith("/api/"):
+                provided = request.headers.get("X-MyTube-Token")
+                if not provided or not hmac.compare_digest(provided, effective_token):
+                    return JSONResponse(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        content={"detail": "Invalid or missing authentication token."},
+                    )
+            elif path == "/cache" or path.startswith("/cache/"):
+                provided = request.headers.get("X-MyTube-Token") or request.query_params.get(
+                    "token"
+                )
+                if not provided or not hmac.compare_digest(provided, effective_token):
+                    return JSONResponse(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        content={"detail": "Invalid or missing authentication token."},
+                    )
+            return await call_next(request)
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[
+                "http://tauri.localhost",
+                "tauri://localhost",
+            ],
+            allow_origin_regex=r"^http://(127\.0\.0\.1|localhost)(:\d+)?$",
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    else:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[
+                "http://127.0.0.1:5173",
+                "http://localhost:5173",
+            ],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     @app.get("/api/health", response_model=HealthResponse)
     def health() -> HealthResponse:
-        statuses = get_binaries_status(bin_dir)
+        statuses = get_binaries_status(resolved_bin)
         return HealthResponse(
             app_name=APP_NAME,
+            app_version=APP_VERSION,
             status="ok",
             pid=os.getpid(),
+            data_dir=str(resolved_data_dir),
             binaries={
                 key: BinaryStatusModel(**asdict(info))
                 for key, info in statuses.items()
@@ -251,11 +325,20 @@ def create_app(
 
     app.mount("/cache", StaticFiles(directory=str(resolved_cache)), name="cache")
 
-    resolved_dist = dist_dir if dist_dir is not None else FRONTEND_DIST_DIR
+    resolved_dist = dist_dir if dist_dir is not None else get_frontend_dist_dir(app_dir)
     if resolved_dist.is_dir():
         app.mount("/", StaticFiles(directory=str(resolved_dist), html=True), name="frontend")
 
     return app
 
 
-app = create_app()
+_default_app: FastAPI | None = None
+
+
+def __getattr__(name: str):
+    if name == "app":
+        global _default_app
+        if _default_app is None:
+            _default_app = create_app()
+        return _default_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
