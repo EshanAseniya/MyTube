@@ -70,6 +70,13 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         value_type="bool",
         description="Reduce UI transitions and animations across the app.",
     ),
+    "appearance.library_card_size": SettingSpec(
+        key="appearance.library_card_size",
+        default="md",
+        value_type="enum",
+        choices=("sm", "md", "lg"),
+        description="Card size preset for the Libraries overview grid (sm, md, lg).",
+    ),
     "app.remember_window_size": SettingSpec(
         key="app.remember_window_size",
         default=True,

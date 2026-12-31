@@ -13,12 +13,13 @@ import {
   resetSettings as apiResetSettings,
 } from "../api/settings";
 import { applyTheme, loadSavedTheme } from "../themes/registry";
-import type { AppSettings } from "../types/models";
+import type { AppSettings, LibraryCardSize } from "../types/models";
 
 const GRID_COLUMNS_STORAGE_KEY = "mytube.gridColumns";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "mytube.sidebarCollapsed";
 const FONT_SCALE_STORAGE_KEY = "mytube.fontScale";
 const REDUCE_MOTION_STORAGE_KEY = "mytube.reduceMotion";
+const LIBRARY_CARD_SIZE_STORAGE_KEY = "mytube.libraryCardSize";
 const FONT_SCALE_MIN = 85;
 const FONT_SCALE_MAX = 130;
 
@@ -28,6 +29,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   "appearance.grid_columns": 4,
   "appearance.sidebar_collapsed": false,
   "appearance.reduce_motion": false,
+  "appearance.library_card_size": "md",
   "app.remember_window_size": true,
   "app.window_width": 1280,
   "app.window_height": 800,
@@ -97,6 +99,16 @@ function readInitialReduceMotion(): boolean {
   return DEFAULT_APP_SETTINGS["appearance.reduce_motion"];
 }
 
+function readInitialLibraryCardSize(): LibraryCardSize {
+  try {
+    const raw = window.localStorage.getItem(LIBRARY_CARD_SIZE_STORAGE_KEY);
+    if (raw === "sm" || raw === "md" || raw === "lg") return raw;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return DEFAULT_APP_SETTINGS["appearance.library_card_size"];
+}
+
 function buildInitialSettings(): AppSettings {
   return {
     ...DEFAULT_APP_SETTINGS,
@@ -105,6 +117,7 @@ function buildInitialSettings(): AppSettings {
     "appearance.grid_columns": readInitialGridColumns(),
     "appearance.sidebar_collapsed": readInitialSidebarCollapsed(),
     "appearance.reduce_motion": readInitialReduceMotion(),
+    "appearance.library_card_size": readInitialLibraryCardSize(),
   };
 }
 
@@ -180,6 +193,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // Ignore storage access errors.
     }
   }, [settings["appearance.reduce_motion"]]);
+
+  useEffect(() => {
+    const cardSize = settings["appearance.library_card_size"];
+    try {
+      window.localStorage.setItem(LIBRARY_CARD_SIZE_STORAGE_KEY, cardSize);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [settings["appearance.library_card_size"]]);
 
   const refreshSettings = useCallback(async () => {
     try {

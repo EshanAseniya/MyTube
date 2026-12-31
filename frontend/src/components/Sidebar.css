@@ -192,8 +192,8 @@
 .sidebar__section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
+  gap: var(--space-2);
+  margin-top: var(--space-3);
   min-height: 0;
 }
 
@@ -201,7 +201,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
 }
 
 .sidebar__section-title {
@@ -253,7 +253,7 @@
 .sidebar__libraries {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   max-height: 260px;
   overflow-y: auto;
 }
@@ -267,12 +267,12 @@
 .sidebar__lib-item {
   position: relative;
   width: 100%;
-  min-height: 2em;
+  min-height: 2.4em;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0.35em 0.75em;
+  padding: 0.5em 0.75em;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -321,11 +321,11 @@
 }
 
 .sidebar__lib-item--drop-before::before {
-  top: -2px;
+  top: -3px;
 }
 
 .sidebar__lib-item--drop-after::after {
-  bottom: -2px;
+  bottom: -3px;
 }
 
 .sidebar__lib-item:hover {

@@ -16,8 +16,8 @@ export interface IconProps {
  */
 export function Icon({
   icon: LucideComponent,
-  size = "1.1em",
-  strokeWidth = 1.75,
+  size = "1.143em",
+  strokeWidth = 2,
   className,
   label,
   style,

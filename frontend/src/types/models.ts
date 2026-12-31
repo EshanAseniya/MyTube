@@ -320,6 +320,7 @@ export interface ClearHistoryResponse {
 export type DefaultClickAction = "from_start" | "resume";
 export type HardwareAccelMode = "auto" | "cpu";
 export type PreviewQuality = "standard" | "high" | "ultra";
+export type LibraryCardSize = "sm" | "md" | "lg";
 
 export interface EncoderStatus {
   available: boolean;
@@ -353,6 +354,7 @@ export interface AppSettings {
   "appearance.grid_columns": number;
   "appearance.sidebar_collapsed": boolean;
   "appearance.reduce_motion": boolean;
+  "appearance.library_card_size": LibraryCardSize;
   "app.remember_window_size": boolean;
   "app.window_width": number;
   "app.window_height": number;

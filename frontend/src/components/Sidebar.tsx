@@ -262,7 +262,6 @@ export function Sidebar({
         >
           <Icon
             icon={collapsed ? PanelLeftOpen : PanelLeftClose}
-            size="1.15em"
           />
         </button>
       </div>
@@ -276,7 +275,7 @@ export function Sidebar({
           aria-current={activeView === "picker" ? "page" : undefined}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={LayoutGrid} size="1.15em" />
+            <Icon icon={LayoutGrid} />
           </span>
           {!collapsed && <span className="sidebar__label">Libraries</span>}
         </button>
@@ -367,7 +366,7 @@ export function Sidebar({
           }
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={Clock} size="1.15em" />
+            <Icon icon={Clock} />
           </span>
           {!collapsed && <span className="sidebar__label">History</span>}
         </button>
@@ -380,7 +379,7 @@ export function Sidebar({
           aria-current={activeView === "settings" ? "page" : undefined}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={Settings} size="1.15em" />
+            <Icon icon={Settings} />
           </span>
           {!collapsed && <span className="sidebar__label">Settings</span>}
         </button>
@@ -585,7 +584,7 @@ export function Sidebar({
           aria-label={`Switch theme (current: ${theme})`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={theme === "dark" ? Sun : Moon} size="1.15em" />
+            <Icon icon={theme === "dark" ? Sun : Moon} />
           </span>
           {!collapsed && (
             <span className="sidebar__label">
@@ -600,7 +599,7 @@ export function Sidebar({
           title={`Restart ${appName} backend & reload UI`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={RotateCw} size="1.15em" />
+            <Icon icon={RotateCw} />
           </span>
           {!collapsed && <span className="sidebar__label">Restart</span>}
         </button>
@@ -611,7 +610,7 @@ export function Sidebar({
           title={`Quit ${appName}`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            <Icon icon={Power} size="1.15em" />
+            <Icon icon={Power} />
           </span>
           {!collapsed && <span className="sidebar__label">Quit</span>}
         </button>

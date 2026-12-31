@@ -10,27 +10,27 @@
   --text-lg: calc(1.25rem * var(--font-scale));
   --text-xl: calc(1.5rem * var(--font-scale));
 
-  --leading-tight: 1.25;
-  --leading-snug: 1.35;
-  --leading-normal: 1.45;
+  --leading-tight: 1.3;
+  --leading-snug: 1.4;
+  --leading-normal: 1.5;
 
-  --btn-padding-y: 0.55em;
-  --btn-padding-x: 1.15em;
-  --btn-min-height: 2.45em;
+  --btn-padding-y: 0.65em;
+  --btn-padding-x: 1.25em;
+  --btn-min-height: 2.65em;
 
-  --btn-sm-padding-y: 0.45em;
-  --btn-sm-padding-x: 0.95em;
-  --btn-sm-min-height: 2.25em;
+  --btn-sm-padding-y: 0.55em;
+  --btn-sm-padding-x: 1.05em;
+  --btn-sm-min-height: 2.4em;
 
-  --pill-padding-y: 0.3em;
-  --pill-padding-x: 0.75em;
-  --pill-min-height: 1.85em;
+  --pill-padding-y: 0.35em;
+  --pill-padding-x: 0.8em;
+  --pill-min-height: 2em;
 
   --badge-padding-y: 0.25em;
   --badge-padding-x: 0.55em;
 
-  --control-padding-y: 0.5em;
-  --control-padding-x: 0.8em;
+  --control-padding-y: 0.6em;
+  --control-padding-x: 0.9em;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -54,6 +54,18 @@
   --backdrop-blur: blur(12px);
 
   --card-min-width: 260px;
+  --library-card-min-sm: 240px;
+  --library-card-max-sm: 320px;
+  --library-card-min-md: 320px;
+  --library-card-max-md: 440px;
+  --library-card-min-lg: 400px;
+  --library-card-max-lg: 560px;
+  --library-card-pad-sm: var(--space-4);
+  --library-card-pad-md: var(--space-5);
+  --library-card-pad-lg: var(--space-6);
+  --library-card-title-sm: var(--text-base);
+  --library-card-title-md: var(--text-lg);
+  --library-card-title-lg: var(--text-xl);
   --grid-columns: 4;
   --header-height: 56px;
   --sidebar-width: 236px;
