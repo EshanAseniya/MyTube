@@ -7,9 +7,16 @@ import "./SettingsPage.css";
 interface SettingsPageProps {
   health: HealthResponse | null;
   libraries?: Library[];
+  canGoBack: boolean;
+  onBack: () => void;
 }
 
-export function SettingsPage({ health, libraries }: SettingsPageProps) {
+export function SettingsPage({
+  health,
+  libraries,
+  canGoBack,
+  onBack,
+}: SettingsPageProps) {
   const { error, clearError } = useSettings();
   const [activeId, setActiveId] = useState<string>(SETTINGS_SECTIONS[0].id);
 
@@ -21,7 +28,18 @@ export function SettingsPage({ health, libraries }: SettingsPageProps) {
   return (
     <section className="settings-page">
       <header className="settings-page__header">
-        <h2 className="settings-page__title">Settings</h2>
+        <div className="settings-page__heading">
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={onBack}
+            title={canGoBack ? "Go back (Alt+Left)" : "Back to Libraries"}
+            aria-label={canGoBack ? "Go back" : "Back to Libraries"}
+          >
+            ← Back
+          </button>
+          <h2 className="settings-page__title">Settings</h2>
+        </div>
         <p className="settings-page__subtitle">
           Preferences are stored locally in SQLite and applied immediately.
         </p>

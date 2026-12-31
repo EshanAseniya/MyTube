@@ -29,6 +29,43 @@ const DEFAULT_APP_NAME = "MyTube";
 const RESTART_POLL_INTERVAL_MS = 350;
 const RESTART_TIMEOUT_MS = 25000;
 
+interface AppHistoryState {
+  mytubeNav: true;
+  view: AppView;
+  libraryId: number | null;
+  historyIndex: number;
+}
+
+function isAppHistoryState(value: unknown): value is AppHistoryState {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  const validView =
+    record.view === "picker" ||
+    record.view === "library" ||
+    record.view === "settings";
+  const validLibraryId =
+    record.libraryId === null ||
+    (typeof record.libraryId === "number" && Number.isInteger(record.libraryId));
+  const validIndex =
+    typeof record.historyIndex === "number" &&
+    Number.isInteger(record.historyIndex) &&
+    record.historyIndex >= 0;
+  return record.mytubeNav === true && validView && validLibraryId && validIndex;
+}
+
+function createHistoryState(
+  view: AppView,
+  libraryId: number | null,
+  historyIndex: number
+): AppHistoryState {
+  return {
+    mytubeNav: true,
+    view,
+    libraryId: view === "picker" ? null : libraryId,
+    historyIndex: Math.max(0, historyIndex),
+  };
+}
+
 type ModalState =
   | { kind: "closed" }
   | { kind: "create" }
@@ -44,9 +81,20 @@ export function App() {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loadingLibraries, setLoadingLibraries] = useState(true);
   const [librariesError, setLibrariesError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<AppView>("picker");
+  const initialNavRef = useRef<AppHistoryState | null>(null);
+  if (initialNavRef.current === null) {
+    initialNavRef.current = isAppHistoryState(window.history.state)
+      ? window.history.state
+      : createHistoryState("picker", null, 0);
+  }
+  const [activeView, setActiveView] = useState<AppView>(
+    initialNavRef.current.view
+  );
   const [selectedLibraryId, setSelectedLibraryId] = useState<number | null>(
-    null
+    initialNavRef.current.libraryId
+  );
+  const [historyIndex, setHistoryIndex] = useState<number>(
+    initialNavRef.current.historyIndex
   );
   const [historyOpen, setHistoryOpen] = useState(false);
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
@@ -56,6 +104,12 @@ export function App() {
   const [restartFailed, setRestartFailed] = useState<string | null>(null);
   const [serverStopped, setServerStopped] = useState(false);
   const restartTimerRef = useRef<number | null>(null);
+  const historyIndexRef = useRef(historyIndex);
+  historyIndexRef.current = historyIndex;
+  const librariesRef = useRef(libraries);
+  librariesRef.current = libraries;
+  const loadingLibrariesRef = useRef(loadingLibraries);
+  loadingLibrariesRef.current = loadingLibraries;
 
   useEffect(() => {
     return () => {
@@ -97,29 +151,149 @@ export function App() {
     };
   }, [loadLibraries]);
 
+  useEffect(() => {
+    if (!isAppHistoryState(window.history.state)) {
+      window.history.replaceState(
+        createHistoryState(
+          initialNavRef.current?.view ?? "picker",
+          initialNavRef.current?.libraryId ?? null,
+          initialNavRef.current?.historyIndex ?? 0
+        ),
+        ""
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    function handlePopState(event: PopStateEvent) {
+      const parsed = isAppHistoryState(event.state)
+        ? event.state
+        : createHistoryState("picker", null, 0);
+
+      let nextView: AppView = parsed.view;
+      let nextLibraryId: number | null =
+        nextView === "picker" ? null : parsed.libraryId;
+      const nextIndex = parsed.historyIndex;
+      let healedStaleLibrary = false;
+
+      if (
+        nextLibraryId !== null &&
+        !loadingLibrariesRef.current &&
+        !librariesRef.current.some((item) => item.id === nextLibraryId)
+      ) {
+        if (nextView === "library") {
+          nextView = "picker";
+          nextLibraryId = null;
+          healedStaleLibrary = true;
+        } else {
+          nextLibraryId = null;
+          healedStaleLibrary = true;
+        }
+      }
+
+      if (healedStaleLibrary) {
+        window.history.replaceState(
+          createHistoryState(nextView, nextLibraryId, nextIndex),
+          ""
+        );
+      }
+
+      historyIndexRef.current = nextIndex;
+      setHistoryIndex(nextIndex);
+      setActiveView(nextView);
+      setSelectedLibraryId(nextLibraryId);
+      setHistoryOpen(false);
+      if (nextView === "picker") {
+        void loadLibraries();
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [loadLibraries]);
+
+  useEffect(() => {
+    if (loadingLibraries || selectedLibraryId === null) return;
+    if (libraries.some((item) => item.id === selectedLibraryId)) return;
+
+    const fallbackView: AppView =
+      activeView === "library" ? "picker" : activeView;
+    setSelectedLibraryId(null);
+    if (activeView === "library") {
+      setActiveView("picker");
+      setHistoryOpen(false);
+    }
+    window.history.replaceState(
+      createHistoryState(fallbackView, null, historyIndexRef.current),
+      ""
+    );
+  }, [loadingLibraries, libraries, activeView, selectedLibraryId]);
+
   const appName = health?.app_name ?? DEFAULT_APP_NAME;
   const selectedLibrary =
     selectedLibraryId === null
       ? null
       : (libraries.find((item) => item.id === selectedLibraryId) ?? null);
+  const canGoBack = historyIndex > 0;
+
+  function navigateTo(
+    nextView: AppView,
+    nextLibraryId: number | null,
+    options?: { replace?: boolean }
+  ) {
+    const normalizedLibraryId = nextView === "picker" ? null : nextLibraryId;
+    const isSameEntry =
+      nextView === activeView && normalizedLibraryId === selectedLibraryId;
+
+    if (!isSameEntry) {
+      const nextIndex = options?.replace
+        ? historyIndexRef.current
+        : historyIndexRef.current + 1;
+      const nextState = createHistoryState(
+        nextView,
+        normalizedLibraryId,
+        nextIndex
+      );
+      if (options?.replace) {
+        window.history.replaceState(nextState, "");
+      } else {
+        window.history.pushState(nextState, "");
+      }
+      historyIndexRef.current = nextIndex;
+      setHistoryIndex(nextIndex);
+      setActiveView(nextView);
+      setSelectedLibraryId(normalizedLibraryId);
+    }
+  }
 
   function handleGoPicker() {
-    setActiveView("picker");
-    setSelectedLibraryId(null);
+    navigateTo("picker", null);
     setHistoryOpen(false);
     void loadLibraries();
   }
 
   function handleSelectLibrary(library: Library) {
-    setSelectedLibraryId(library.id);
+    navigateTo("library", library.id);
     setHistoryOpen(false);
-    setActiveView("library");
+  }
+
+  function handleOpenSettings() {
+    navigateTo("settings", selectedLibraryId);
+    setHistoryOpen(false);
+  }
+
+  function handleGoBack() {
+    if (historyIndexRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    handleGoPicker();
   }
 
   function handleToggleHistory() {
     if (selectedLibraryId === null) return;
     if (activeView !== "library") {
-      setActiveView("library");
+      navigateTo("library", selectedLibraryId);
       setHistoryOpen(true);
     } else {
       setHistoryOpen((prev) => !prev);
@@ -177,8 +351,7 @@ export function App() {
     try {
       await deleteLibrary(modal.library.id);
       if (selectedLibraryId === modal.library.id) {
-        setSelectedLibraryId(null);
-        setActiveView("picker");
+        navigateTo("picker", null, { replace: true });
         setHistoryOpen(false);
       }
       setModal({ kind: "closed" });
@@ -330,7 +503,7 @@ export function App() {
         onReorderLibraries={handleReorderLibraries}
         onCreateLibrary={() => setModal({ kind: "create" })}
         onToggleHistory={handleToggleHistory}
-        onOpenSettings={() => setActiveView("settings")}
+        onOpenSettings={handleOpenSettings}
         onRequestRestart={() => setModal({ kind: "restart" })}
         onRequestQuit={() => setModal({ kind: "quit" })}
       />
@@ -344,12 +517,19 @@ export function App() {
 
         {activeView === "settings" ? (
           <main className="app-scroll-page">
-            <SettingsPage health={health} libraries={libraries} />
+            <SettingsPage
+              health={health}
+              libraries={libraries}
+              canGoBack={canGoBack}
+              onBack={handleGoBack}
+            />
           </main>
         ) : activeView === "library" && selectedLibrary ? (
           <LibraryView
             library={selectedLibrary}
             historyOpen={historyOpen}
+            canGoBack={canGoBack}
+            onBack={handleGoBack}
             onHistoryOpenChange={setHistoryOpen}
             onEdit={(library) => setModal({ kind: "edit", library })}
             onVideosChanged={loadLibraries}

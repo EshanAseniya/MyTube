@@ -11,6 +11,13 @@
   gap: var(--space-1);
 }
 
+.settings-page__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 .settings-page__title {
   margin: 0;
   font-size: var(--text-xl);

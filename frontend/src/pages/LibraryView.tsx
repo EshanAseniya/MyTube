@@ -44,6 +44,8 @@ import "./LibraryView.css";
 interface LibraryViewProps {
   library: Library;
   historyOpen: boolean;
+  canGoBack: boolean;
+  onBack: () => void;
   onHistoryOpenChange: (open: boolean) => void;
   onEdit: (library: Library) => void;
   onVideosChanged?: () => void;
@@ -83,6 +85,8 @@ type DeleteConfirmState =
 export function LibraryView({
   library,
   historyOpen,
+  canGoBack,
+  onBack,
   onHistoryOpenChange,
   onEdit,
   onVideosChanged,
@@ -802,6 +806,15 @@ export function LibraryView({
         <div className="library-view">
           <div className="library-view__header">
             <div className="library-view__heading">
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={onBack}
+                title={canGoBack ? "Go back (Alt+Left)" : "Back to Libraries"}
+                aria-label={canGoBack ? "Go back" : "Back to Libraries"}
+              >
+                ← Back
+              </button>
               <h2 className="library-view__title">{library.name}</h2>
               <span className="library-view__count">
                 {headerAvailableCount} video{headerAvailableCount === 1 ? "" : "s"}
