@@ -219,11 +219,17 @@ export function Sidebar({
   }
 
   function formatPromptText(prompt: PreviewPrompt): string {
-    return `${prompt.addedCount} new video${prompt.addedCount === 1 ? "" : "s"} scanned`;
+    if (prompt.addedCount > 0) {
+      return `${prompt.addedCount} new video${prompt.addedCount === 1 ? "" : "s"} scanned`;
+    }
+    return `${prompt.pendingCount} preview${prompt.pendingCount === 1 ? "" : "s"} not generated`;
   }
 
   function formatPromptTooltip(prompt: PreviewPrompt): string {
-    return `${prompt.libraryName}: ${formatPromptText(prompt)} (${prompt.pendingCount} pending preview${prompt.pendingCount === 1 ? "" : "s"})`;
+    if (prompt.addedCount > 0) {
+      return `${prompt.libraryName}: ${formatPromptText(prompt)} (${prompt.pendingCount} pending preview${prompt.pendingCount === 1 ? "" : "s"})`;
+    }
+    return `${prompt.libraryName}: ${formatPromptText(prompt)}`;
   }
 
   const hasRunningTask = activeTasks.some((task) => task.status === "running");

@@ -166,7 +166,7 @@ export function BackgroundActivityProvider({
   onLibrariesChanged,
   children,
 }: BackgroundActivityProviderProps) {
-  const { settings } = useSettings();
+  const { settings, loaded: settingsLoaded } = useSettings();
   const previewsEnabled = settings["media.previews_enabled"];
 
   const [scanByLibrary, setScanByLibrary] = useState<
@@ -200,8 +200,21 @@ export function BackgroundActivityProvider({
 
   const scanInFlightRef = useRef<Set<number>>(new Set());
   const previewInFlightRef = useRef<Set<number>>(new Set());
+  const startupCheckedRef = useRef<Set<number>>(new Set());
   const lastPreviewReadyRef = useRef<Record<number, number>>({});
   const hadLibrariesRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const scanByLibraryRef = useRef(scanByLibrary);
+  scanByLibraryRef.current = scanByLibrary;
+  const previewByLibraryRef = useRef(previewByLibrary);
+  previewByLibraryRef.current = previewByLibrary;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const dismissPreviewPrompt = useCallback((libraryId: number) => {
     setPreviewPromptByLibrary((prev) => {
@@ -261,6 +274,92 @@ export function BackgroundActivityProvider({
       );
     }
   }, [previewsEnabled]);
+
+  // Check each library once per launch for ungenerated previews when opted in.
+  useEffect(() => {
+    if (!settingsLoaded || !previewsEnabled || libraries.length === 0) {
+      return;
+    }
+
+    for (const lib of libraries) {
+      const libraryId = lib.id;
+      if (startupCheckedRef.current.has(libraryId)) continue;
+
+      const scanStatus = scanByLibraryRef.current[libraryId];
+      const previewStatus = previewByLibraryRef.current[libraryId];
+      if (
+        scanStatus?.state === "running" ||
+        previewStatus?.state === "running" ||
+        previewStatus?.state === "paused"
+      ) {
+        startupCheckedRef.current.add(libraryId);
+        continue;
+      }
+
+      startupCheckedRef.current.add(libraryId);
+      void getPreviewQueueStatus(libraryId)
+        .then((previewNext) => {
+          if (!isMountedRef.current || !previewsEnabledRef.current) {
+            return;
+          }
+          const latestScan = scanByLibraryRef.current[libraryId];
+          const latestPreview = previewByLibraryRef.current[libraryId];
+          if (
+            latestScan?.state === "running" ||
+            latestPreview?.state === "running" ||
+            latestPreview?.state === "paused"
+          ) {
+            return;
+          }
+
+          lastPreviewReadyRef.current[libraryId] = previewNext.ready_videos;
+          setPreviewByLibrary((prev) => {
+            const current = prev[libraryId];
+            if (current?.state === "running" || current?.state === "paused") {
+              return prev;
+            }
+            return { ...prev, [libraryId]: previewNext };
+          });
+
+          if (
+            previewNext.state === "running" ||
+            previewNext.state === "paused"
+          ) {
+            dismissPreviewPrompt(libraryId);
+            return;
+          }
+
+          const pendingCount = Math.max(
+            0,
+            previewNext.total_videos - previewNext.ready_videos
+          );
+          if (pendingCount <= 0) {
+            return;
+          }
+
+          const libraryName =
+            librariesRef.current.find((item) => item.id === libraryId)?.name ??
+            lib.name;
+          setPreviewPromptByLibrary((prev) => {
+            if (libraryId in prev) {
+              return prev;
+            }
+            return {
+              ...prev,
+              [libraryId]: {
+                libraryId,
+                libraryName,
+                addedCount: 0,
+                pendingCount,
+              },
+            };
+          });
+        })
+        .catch(() => {
+          // Non-fatal startup check.
+        });
+    }
+  }, [settingsLoaded, previewsEnabled, libraries, dismissPreviewPrompt]);
 
   const bumpLibraryEvent = useCallback(
     (libraryId: number, field: keyof LibraryActivityEventState) => {
