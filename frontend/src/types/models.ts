@@ -335,6 +335,7 @@ export interface AppSettings {
   "appearance.font_scale": number;
   "appearance.grid_columns": number;
   "appearance.sidebar_collapsed": boolean;
+  "appearance.reduce_motion": boolean;
   "app.remember_window_size": boolean;
   "app.window_width": number;
   "app.window_height": number;

@@ -20,6 +20,9 @@
 }
 
 .binary-banner__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   font-weight: 600;
 }
@@ -38,6 +41,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-1);
   min-height: var(--btn-sm-min-height);
   background: transparent;
   border: 1px solid var(--color-warning-border);
@@ -49,8 +53,21 @@
   line-height: var(--leading-tight);
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .binary-banner__dismiss:hover {
   background-color: var(--color-surface-hover);
+}
+
+.binary-banner__dismiss:active {
+  transform: scale(var(--scale-press));
+}
+
+.binary-banner__dismiss:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }

@@ -14,6 +14,7 @@ export function AppearanceSettingsSection() {
   const defaultFontScale = defaults["appearance.font_scale"];
   const columns = settings["appearance.grid_columns"];
   const sidebarCollapsed = settings["appearance.sidebar_collapsed"];
+  const reduceMotion = settings["appearance.reduce_motion"];
   const rememberAppWindowSize = settings["app.remember_window_size"];
   const appWindowWidth = settings["app.window_width"];
   const appWindowHeight = settings["app.window_height"];
@@ -171,6 +172,27 @@ export function AppearanceSettingsSection() {
             <span className="settings-toggle__desc">
               Keep navigation compact to maximize space for the video grid and
               docked detail panel.
+            </span>
+          </div>
+        </label>
+      </div>
+
+      <div className="settings-card">
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={reduceMotion}
+            onChange={(event) =>
+              void updateSettings({
+                "appearance.reduce_motion": event.target.checked,
+              })
+            }
+          />
+          <div>
+            <span className="settings-toggle__title">Reduce motion</span>
+            <span className="settings-toggle__desc">
+              Disable UI transitions and pulse animations across the app
+              (follows OS prefers-reduced-motion as well).
             </span>
           </div>
         </label>

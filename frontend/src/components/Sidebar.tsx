@@ -1,11 +1,25 @@
 import { useRef, useState, type DragEvent } from "react";
 import {
+  Clock,
+  LayoutGrid,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pause,
+  Plus,
+  Power,
+  RotateCw,
+  Settings,
+  Sun,
+} from "lucide-react";
+import {
   useBackgroundActivity,
   type BackgroundTask,
 } from "../hooks/useBackgroundActivity";
 import { useSettings } from "../hooks/useSettings";
 import { nextTheme } from "../themes/registry";
 import type { Library } from "../types/models";
+import { Icon } from "./Icon";
 import "./Sidebar.css";
 
 export type AppView = "picker" | "library" | "settings";
@@ -224,7 +238,10 @@ export function Sidebar({
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          {collapsed ? "»" : "«"}
+          <Icon
+            icon={collapsed ? PanelLeftOpen : PanelLeftClose}
+            size="1.15em"
+          />
         </button>
       </div>
 
@@ -237,7 +254,7 @@ export function Sidebar({
           aria-current={activeView === "picker" ? "page" : undefined}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            ⊞
+            <Icon icon={LayoutGrid} size="1.15em" />
           </span>
           {!collapsed && <span className="sidebar__label">Libraries</span>}
         </button>
@@ -253,7 +270,7 @@ export function Sidebar({
                 aria-label="Create new library"
                 title="Create new library"
               >
-                +
+                <Icon icon={Plus} size="1.1em" />
               </button>
             </div>
             <div className="sidebar__libraries">
@@ -328,7 +345,7 @@ export function Sidebar({
           }
         >
           <span className="sidebar__icon" aria-hidden="true">
-            ◷
+            <Icon icon={Clock} size="1.15em" />
           </span>
           {!collapsed && <span className="sidebar__label">History</span>}
         </button>
@@ -341,7 +358,7 @@ export function Sidebar({
           aria-current={activeView === "settings" ? "page" : undefined}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            ⚙
+            <Icon icon={Settings} size="1.15em" />
           </span>
           {!collapsed && <span className="sidebar__label">Settings</span>}
         </button>
@@ -370,13 +387,15 @@ export function Sidebar({
                 aria-hidden="true"
               />
               <span className="sidebar__activity-mini-text">
-                {activeTasks.length > 1
-                  ? `${activeTasks.length}`
-                  : primaryTask.status === "paused"
-                    ? "❚❚"
-                    : primaryTask.percent !== null
-                      ? `${primaryTask.percent}%`
-                      : "…"}
+                {activeTasks.length > 1 ? (
+                  `${activeTasks.length}`
+                ) : primaryTask.status === "paused" ? (
+                  <Icon icon={Pause} size="1em" />
+                ) : primaryTask.percent !== null ? (
+                  `${primaryTask.percent}%`
+                ) : (
+                  "…"
+                )}
               </span>
             </button>
           ) : (
@@ -463,7 +482,7 @@ export function Sidebar({
           aria-label={`Switch theme (current: ${theme})`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            {theme === "dark" ? "☀" : "☾"}
+            <Icon icon={theme === "dark" ? Sun : Moon} size="1.15em" />
           </span>
           {!collapsed && (
             <span className="sidebar__label">
@@ -478,7 +497,7 @@ export function Sidebar({
           title={`Restart ${appName} backend & reload UI`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            ↻
+            <Icon icon={RotateCw} size="1.15em" />
           </span>
           {!collapsed && <span className="sidebar__label">Restart</span>}
         </button>
@@ -489,7 +508,7 @@ export function Sidebar({
           title={`Quit ${appName}`}
         >
           <span className="sidebar__icon" aria-hidden="true">
-            ⏻
+            <Icon icon={Power} size="1.15em" />
           </span>
           {!collapsed && <span className="sidebar__label">Quit</span>}
         </button>

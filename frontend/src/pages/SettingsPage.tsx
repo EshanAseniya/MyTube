@@ -1,8 +1,27 @@
 import { useState } from "react";
+import {
+  ArrowLeft,
+  Film,
+  MonitorPlay,
+  Palette,
+  Play,
+  SlidersHorizontal,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { Icon } from "../components/Icon";
 import { SETTINGS_SECTIONS } from "../components/settings/registry";
 import { useSettings } from "../hooks/useSettings";
 import type { HealthResponse, Library } from "../types/models";
 import "./SettingsPage.css";
+
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  general: SlidersHorizontal,
+  appearance: Palette,
+  media: Film,
+  playback: Play,
+  player: MonitorPlay,
+};
 
 interface SettingsPageProps {
   health: HealthResponse | null;
@@ -36,7 +55,8 @@ export function SettingsPage({
             title={canGoBack ? "Go back (Alt+Left)" : "Back to Libraries"}
             aria-label={canGoBack ? "Go back" : "Back to Libraries"}
           >
-            ← Back
+            <Icon icon={ArrowLeft} size="1.1em" />
+            Back
           </button>
           <h2 className="settings-page__title">Settings</h2>
         </div>
@@ -54,7 +74,7 @@ export function SettingsPage({
             onClick={clearError}
             aria-label="Dismiss settings error"
           >
-            ×
+            <Icon icon={X} size="1.1em" />
           </button>
         </div>
       )}
@@ -63,6 +83,7 @@ export function SettingsPage({
         <nav className="settings-nav" aria-label="Settings sections">
           {SETTINGS_SECTIONS.map((section) => {
             const active = section.id === activeSection.id;
+            const SectionIcon = SECTION_ICONS[section.id];
             return (
               <button
                 key={section.id}
@@ -71,6 +92,11 @@ export function SettingsPage({
                 onClick={() => setActiveId(section.id)}
                 aria-current={active ? "page" : undefined}
               >
+                {SectionIcon && (
+                  <span className="settings-nav__icon" aria-hidden="true">
+                    <Icon icon={SectionIcon} size="1.1em" />
+                  </span>
+                )}
                 <span className="settings-nav__title">{section.title}</span>
               </button>
             );

@@ -64,6 +64,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         value_type="bool",
         description="Whether the left navigation sidebar is collapsed.",
     ),
+    "appearance.reduce_motion": SettingSpec(
+        key="appearance.reduce_motion",
+        default=False,
+        value_type="bool",
+        description="Reduce UI transitions and animations across the app.",
+    ),
     "app.remember_window_size": SettingSpec(
         key="app.remember_window_size",
         default=True,

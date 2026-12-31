@@ -1,3 +1,5 @@
+import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import { Icon } from "../components/Icon";
 import type { Library } from "../types/models";
 import "./LibraryPicker.css";
 
@@ -35,7 +37,8 @@ export function LibraryPicker({
           </p>
         </div>
         <button type="button" className="btn btn--primary" onClick={onCreate}>
-          + New Library
+          <Icon icon={Plus} size="1.15em" />
+          New Library
         </button>
       </div>
 
@@ -64,7 +67,12 @@ export function LibraryPicker({
                 onClick={() => onSelect(library)}
               >
                 <div className="library-card__top">
-                  <h3 className="library-card__name">{library.name}</h3>
+                  <div className="library-card__title-group">
+                    <span className="library-card__icon-badge" aria-hidden="true">
+                      <Icon icon={FolderOpen} size="1.15em" />
+                    </span>
+                    <h3 className="library-card__name">{library.name}</h3>
+                  </div>
                   <span className="library-card__badge">
                     {formatCount(library.video_count, "video", "videos")}
                     {library.missing_count > 0
@@ -96,6 +104,7 @@ export function LibraryPicker({
                   className="btn btn--secondary btn--sm"
                   onClick={() => onEdit(library)}
                 >
+                  <Icon icon={Pencil} size="1.05em" />
                   Edit
                 </button>
                 <button
@@ -103,6 +112,7 @@ export function LibraryPicker({
                   className="btn btn--danger-ghost btn--sm"
                   onClick={() => onDelete(library)}
                 >
+                  <Icon icon={Trash2} size="1.05em" />
                   Delete
                 </button>
               </div>

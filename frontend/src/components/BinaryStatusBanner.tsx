@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { AlertTriangle, X } from "lucide-react";
 import type { BinaryStatus } from "../types/models";
+import { Icon } from "./Icon";
 import "./BinaryStatusBanner.css";
 
 interface BinaryStatusBannerProps {
@@ -18,8 +20,11 @@ export function BinaryStatusBanner({ binaries }: BinaryStatusBannerProps) {
     <aside className="binary-banner" role="status" aria-live="polite">
       <div className="binary-banner__body">
         <p className="binary-banner__title">
-          Optional portable binaries missing — browsing still works, but media
-          features require:
+          <Icon icon={AlertTriangle} size="1.15em" />
+          <span>
+            Optional portable binaries missing — browsing still works, but media
+            features require:
+          </span>
         </p>
         <ul className="binary-banner__list">
           {missing.map((bin) => (
@@ -35,6 +40,7 @@ export function BinaryStatusBanner({ binaries }: BinaryStatusBannerProps) {
         className="binary-banner__dismiss"
         onClick={() => setDismissed(true)}
       >
+        <Icon icon={X} size="1.05em" />
         Dismiss
       </button>
     </aside>

@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { AlertCircle, ScanSearch, X } from "lucide-react";
 import { useBackgroundActivity } from "../hooks/useBackgroundActivity";
+import { Icon } from "./Icon";
 import "./ScanStatusBar.css";
 
 interface ScanStatusBarProps {
@@ -37,13 +39,18 @@ export function ScanStatusBar({ libraryId }: ScanStatusBarProps) {
       <div className="activity-strip__row">
         <div className="activity-strip__info">
           <span
-            className={`activity-strip__dot${
+            className={`activity-strip__icon${
               isRunning
-                ? " activity-strip__dot--running"
-                : " activity-strip__dot--error"
+                ? " activity-strip__icon--running"
+                : " activity-strip__icon--error"
             }`}
             aria-hidden="true"
-          />
+          >
+            <Icon
+              icon={isRunning ? ScanSearch : AlertCircle}
+              size="1.15em"
+            />
+          </span>
           <span className="activity-strip__label">
             {isRunning ? "Scanning folders" : "Folder scan failed"}
           </span>
@@ -81,6 +88,7 @@ export function ScanStatusBar({ libraryId }: ScanStatusBarProps) {
               className="btn btn--secondary btn--sm"
               onClick={() => setDismissedSig(errorSig)}
             >
+              <Icon icon={X} size="1.05em" />
               Dismiss
             </button>
           </div>

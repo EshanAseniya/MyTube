@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { AlertTriangle, Film, Pause, Play, RotateCw, X } from "lucide-react";
 import { useBackgroundActivity } from "../hooks/useBackgroundActivity";
+import { Icon } from "./Icon";
 import "./ScanStatusBar.css";
 import "./PreviewQueueBar.css";
 
@@ -100,15 +102,20 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
       <div className="activity-strip__row">
         <div className="activity-strip__info">
           <span
-            className={`activity-strip__dot${
+            className={`activity-strip__icon${
               isRunning
-                ? " activity-strip__dot--running"
+                ? " activity-strip__icon--running"
                 : isPaused
-                  ? " activity-strip__dot--paused"
-                  : " activity-strip__dot--error"
+                  ? " activity-strip__icon--paused"
+                  : " activity-strip__icon--error"
             }`}
             aria-hidden="true"
-          />
+          >
+            <Icon
+              icon={isRunning ? Film : isPaused ? Pause : AlertTriangle}
+              size="1.15em"
+            />
+          </span>
           <span className="activity-strip__label">{label}</span>
           {(isRunning || isPaused) && displayTotal > 0 && (
             <>
@@ -156,6 +163,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                 onClick={() => void runAction(() => pausePreviews(libraryId))}
                 disabled={busy}
               >
+                <Icon icon={Pause} size="1.05em" />
                 Pause
               </button>
               <button
@@ -164,6 +172,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                 onClick={() => void runAction(() => cancelPreviews(libraryId))}
                 disabled={busy}
               >
+                <Icon icon={X} size="1.05em" />
                 Cancel
               </button>
             </>
@@ -175,6 +184,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                 onClick={() => void runAction(() => resumePreviews(libraryId))}
                 disabled={busy}
               >
+                <Icon icon={Play} size="1.05em" />
                 Resume
               </button>
               <button
@@ -183,6 +193,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                 onClick={() => void runAction(() => cancelPreviews(libraryId))}
                 disabled={busy}
               >
+                <Icon icon={X} size="1.05em" />
                 Cancel
               </button>
             </>
@@ -195,6 +206,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                   onClick={() => void runAction(() => startPreviews(libraryId))}
                   disabled={busy}
                 >
+                  <Icon icon={RotateCw} size="1.05em" />
                   Retry Failed
                 </button>
               )}
@@ -203,6 +215,7 @@ export function PreviewQueueBar({ libraryId }: PreviewQueueBarProps) {
                 className="btn btn--secondary btn--sm"
                 onClick={() => setDismissedSig(errorSig)}
               >
+                <Icon icon={X} size="1.05em" />
                 Dismiss
               </button>
             </>

@@ -18,6 +18,7 @@ import type { AppSettings } from "../types/models";
 const GRID_COLUMNS_STORAGE_KEY = "mytube.gridColumns";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "mytube.sidebarCollapsed";
 const FONT_SCALE_STORAGE_KEY = "mytube.fontScale";
+const REDUCE_MOTION_STORAGE_KEY = "mytube.reduceMotion";
 const FONT_SCALE_MIN = 85;
 const FONT_SCALE_MAX = 130;
 
@@ -26,6 +27,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   "appearance.font_scale": 100,
   "appearance.grid_columns": 4,
   "appearance.sidebar_collapsed": false,
+  "appearance.reduce_motion": false,
   "app.remember_window_size": true,
   "app.window_width": 1280,
   "app.window_height": 800,
@@ -82,6 +84,17 @@ function readInitialSidebarCollapsed(): boolean {
   return DEFAULT_APP_SETTINGS["appearance.sidebar_collapsed"];
 }
 
+function readInitialReduceMotion(): boolean {
+  try {
+    const raw = window.localStorage.getItem(REDUCE_MOTION_STORAGE_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return DEFAULT_APP_SETTINGS["appearance.reduce_motion"];
+}
+
 function buildInitialSettings(): AppSettings {
   return {
     ...DEFAULT_APP_SETTINGS,
@@ -89,6 +102,7 @@ function buildInitialSettings(): AppSettings {
     "appearance.font_scale": readInitialFontScale(),
     "appearance.grid_columns": readInitialGridColumns(),
     "appearance.sidebar_collapsed": readInitialSidebarCollapsed(),
+    "appearance.reduce_motion": readInitialReduceMotion(),
   };
 }
 
@@ -151,6 +165,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // Ignore storage access errors.
     }
   }, [settings["appearance.sidebar_collapsed"]]);
+
+  useEffect(() => {
+    const reduceMotion = settings["appearance.reduce_motion"];
+    document.documentElement.dataset.reduceMotion = String(reduceMotion);
+    try {
+      window.localStorage.setItem(
+        REDUCE_MOTION_STORAGE_KEY,
+        String(reduceMotion)
+      );
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [settings["appearance.reduce_motion"]]);
 
   const refreshSettings = useCallback(async () => {
     try {

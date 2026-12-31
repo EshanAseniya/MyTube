@@ -72,6 +72,9 @@
 .settings-nav__item {
   width: 100%;
   min-height: var(--btn-min-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--btn-padding-y) var(--btn-padding-x);
   text-align: left;
   background: transparent;
@@ -82,18 +85,47 @@
   line-height: var(--leading-tight);
   color: var(--color-text-secondary);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.settings-nav__item:active {
+  transform: scale(var(--scale-press));
+}
+
+.settings-nav__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .settings-nav__item:hover {
   background-color: var(--color-surface-hover);
+  border-color: var(--color-border);
   color: var(--color-text);
 }
 
 .settings-nav__item--active {
-  background-color: var(--color-accent-subtle);
+  background-color: var(--color-accent-active-bg);
   border-color: var(--color-accent-border);
+  box-shadow: var(--shadow-highlight);
   color: var(--color-text);
   font-weight: 600;
+}
+
+.settings-nav__item--active:hover {
+  background-color: var(--color-accent-active-bg);
+  border-color: var(--color-accent-border);
+}
+
+.settings-nav__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .settings-panel {
@@ -137,6 +169,7 @@
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-highlight);
 }
 
 .settings-card__header-row {
