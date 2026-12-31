@@ -96,6 +96,39 @@ _MAX_WINDOW_WIDTH = 7680
 _MIN_WINDOW_HEIGHT = 180
 _MAX_WINDOW_HEIGHT = 4320
 
+CREATE_BREAKAWAY_FROM_JOB = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+
+
+def _spawn_mpv_process(cmd: list[str]) -> subprocess.Popen[Any]:
+    base_flags = 0
+    if sys.platform == "win32":
+        base_flags = (
+            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        )
+        try:
+            return subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB,
+                close_fds=True,
+            )
+        except PermissionError:
+            # Outer Job Object may disallow breakaway (e.g., CI/sandbox); fall back cleanly.
+            pass
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 5:
+                raise
+    return subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=base_flags,
+        close_fds=True,
+    )
+
 
 @dataclass(frozen=True)
 class MpvIpcUpdate:
@@ -446,21 +479,8 @@ class MpvPlayerAdapter:
             extra_args=self._extra_args,
         )
 
-        creationflags = 0
-        if sys.platform == "win32":
-            creationflags = (
-                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            )
-
         try:
-            proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=creationflags,
-                close_fds=True,
-            )
+            proc = _spawn_mpv_process(cmd)
         except OSError as exc:
             return PlayResult(
                 ok=False,

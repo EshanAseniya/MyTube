@@ -51,7 +51,11 @@ from backend.player.interfaces import (
     WindowSizeCallback,
 )
 from backend.player.manager import DEFAULT_MPV_INPUT_CONF, PlaybackManager
-from backend.player.mpv_adapter import build_mpv_command
+from backend.player.mpv_adapter import (
+    CREATE_BREAKAWAY_FROM_JOB,
+    _spawn_mpv_process,
+    build_mpv_command,
+)
 from backend.windows_startup import WindowsStartupError, build_startup_command
 
 
@@ -585,3 +589,31 @@ def test_sidecar_server_dynamic_port_ready_and_fatal_database_too_new(
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
+
+
+def test_mpv_spawn_uses_breakaway_and_falls_back_on_access_denied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if sys.platform != "win32":
+        pytest.skip("Windows-specific creationflags test")
+
+    calls: list[int] = []
+
+    class _FakeProc:
+        pid = 4242
+
+    def _fake_popen(cmd, **kwargs):
+        flags = int(kwargs.get("creationflags", 0))
+        calls.append(flags)
+        if flags & CREATE_BREAKAWAY_FROM_JOB:
+            raise PermissionError(13, "Access is denied", None, 5)
+        return _FakeProc()
+
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen)
+    proc = _spawn_mpv_process(["mpv.exe", "--", "demo.mp4"])
+    assert proc.pid == 4242
+    assert len(calls) == 2
+    assert calls[0] & CREATE_BREAKAWAY_FROM_JOB
+    assert not (calls[1] & CREATE_BREAKAWAY_FROM_JOB)
+    assert calls[1] & subprocess.DETACHED_PROCESS
+    assert calls[1] & subprocess.CREATE_NEW_PROCESS_GROUP
