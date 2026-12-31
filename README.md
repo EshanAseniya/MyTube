@@ -1,136 +1,139 @@
 # MyTube
 
-MyTube is a local, library-first desktop video manager for Windows. It organizes mixed-format video folders (`.mp4`, `.mkv`, `.ts`, `.avi`, `.mov`, `.webm`, etc.) inside strictly isolated Libraries, caches metadata and thumbnails in SQLite (with FTS5 search), generates stitched muted WebM hover previews in the background, and launches unlimited detached native playback windows via portable `mpv`.
+MyTube is a fast, local desktop video library manager for Windows. Point it at folders of videos (`.mp4`, `.mkv`, `.ts`, `.avi`, `.mov`, `.webm`, and more), browse them with thumbnails and smooth hover previews, organize them with tags, people, channels, and categories, and play them in detached native `mpv` windows with automatic resume.
 
-User video files are **never modified, moved, renamed, or deleted**.
+> **Read-only guarantee:** MyTube **never** modifies, moves, renames, or deletes your video files. Everything it generates (database, thumbnails, hover previews, logs, and backups) lives separately in its own app data folder.
 
-## Architecture
+## Key Features
 
-- **Backend (`backend/`):** Python + FastAPI + Uvicorn + Pydantic v2 + stdlib `sqlite3` (WAL mode, FTS5).
-  - `config.py` — centralized `APP_NAME = "MyTube"`, paths, and `./bin/` binary resolver.
-  - `server.py` — Uvicorn server runner with graceful `POST /api/shutdown` support (loopback-only).
-  - `db/` — schema, migrations, and repository modules (`libraries_repo.py`, `videos_repo.py`, `taxonomy_repo.py`, `history_repo.py`, `settings_repo.py`). All SQL stays strictly inside `backend/db/`.
-  - `media/` — partial-hash fingerprinting, recursive scanner, `ffprobe`/`ffmpeg` processor (thumbnails, 5-frame picker, stitched WebM hover previews), and throttled background preview queue.
-  - `player/` — multi-window detached `mpv.exe` launcher, global window-size persistence, managed `input.conf` bindings, and Windows named-pipe IPC progress tracker.
-  - `system_dialogs.py` — native Windows folder picker dialog helper (subprocess `tkinter` with PowerShell `FolderBrowserDialog` fallback).
-  - `api/` — thin FastAPI routers delegating to repositories and managers (including `/api/settings` and loopback-only `/api/system/pick-folder`).
-- **Frontend (`frontend/`):** React + TypeScript + Vite with modular CSS.
-  - `src/themes/` — semantic design tokens (`tokens.css`, `dark.css`, `light.css`, `registry.ts`) plus custom slim scrollbar tokens. Zero hardcoded colors, radii, or shadows outside `themes/`.
-  - `src/api/` — typed API client layer (components never call `fetch()` directly).
-  - `src/hooks/useSettings.tsx` — shared settings context persisted in SQLite (`app_settings`) and mirrored to `localStorage` for instant load.
-  - `src/pages/` — `LibraryPicker` (startup home screen), `LibraryView`, and `SettingsPage`.
-  - `src/components/` — collapsible `Sidebar`, focused cards with click-to-play and horizontal `⋯` menu, `FilterBar` with smooth column slider (`2`–`8`), `BulkActionBar`, docked `VideoDetailDrawer` & `HistoryDrawer` (no dark overlay), `ThumbnailPicker`, scan/preview status strips, and modular `settings/` section registry (`General`, `Appearance`, `Playback`, `Player (mpv)`).
-- **Scripts (`scripts/`):** Windows launcher, windowless entry point, shutdown helper, and Desktop shortcut creator.
+- **Isolated Libraries & Virtual Folders** — Group video folders into separate libraries with drag-and-drop sidebar ordering, persisted library card sizes (`S` / `M` / `L`), and an `All Videos | Folders` browser view.
+- **Fast Search & Multi-Filter** — Instant full-text search (SQLite FTS5), filter chips for channels, categories, people, and tags, `AND`/`OR` matching, and adjustable grid columns (`2`–`8`).
+- **Thumbnails & H.264 `.mp4` Hover Previews** — Background thumbnail extraction, a 5-frame custom thumbnail picker, and GPU-accelerated muted H.264 `.mp4` hover previews (opt-in/out under **Settings → Media / Previews**).
+- **Rich Metadata & History Modals** — Clean modal views for editing video details, bulk tagging, managing taxonomy, and browsing watch history without crowding the grid.
+- **Native `mpv` Playback** — Launch unlimited detached `mpv` windows with remembered window size, double-click to pause/play, scroll-wheel volume, and automatic resume tracking.
+- **Desktop Integration** — Native Tauri v2 desktop shell with system tray minimize, single-instance focus, opt-in silent Windows startup (`--minimized`), and dark/light themes with adjustable font scale and reduced motion.
 
-## Desktop App Installation, Data & Upgrades (Windows)
+## Download & Install (Windows)
 
-MyTube packages as a standalone per-user Windows NSIS installer (`MyTube_<version>_x64-setup.exe`) containing the Tauri desktop shell, frozen Python backend sidecar, and bundled `ffmpeg`, `ffprobe`, and `mpv`.
+**Requirements:** Windows 10 or Windows 11 (64-bit).
 
-- **Install location (read-only app files):** `%LOCALAPPDATA%\MyTube` (no admin rights required; WebView2 runtime bootstraps silently if missing).
-- **Unsigned build SmartScreen note:** Release installers are currently unsigned. On first run, Windows SmartScreen may show *"Windows protected your PC"* — click **More info → Run anyway** (you can also verify the installer's SHA-256 hash with `Get-FileHash <installer.exe> -Algorithm SHA256`).
-- **User data directory (`%LOCALAPPDATA%\com.mytube.desktop`):** Cleanly separated from the install folder (also accessible via **Settings → General → Open Data Folder**):
-  - `mytube.db` (plus `-wal`/`-shm` while running) — all libraries, folder paths, metadata, taxonomy, watch progress, and history.
-  - `cache/` — generated thumbnails and H.264 `.mp4` hover previews.
-  - `mpv/` — user `mpv` configuration (`mpv.conf`, `input.conf`, `scripts/` for custom OSCs like `ModernZ`/`uosc`); MyTube writes only its managed `mytube-input.conf` here.
-  - `logs/` — sidecar logs (`mytube-sidecar.log`).
-  - `backups/` — automatic WAL-safe pre-migration SQLite backups (`mytube-v<old>-<timestamp>.db`, newest 5 kept) created before any schema upgrade.
-  - `window-state.json` — persisted desktop window bounds.
-- **System tray, single instance & Windows startup:**
-  - Closing the window minimizes MyTube to the system tray by default (**Settings → General → Minimize to system tray when closing window**); use **Quit** in the header or tray menu to stop the backend cleanly.
-  - Launching MyTube while already running focuses the existing window.
-  - Enabling **Settings → General → Start MyTube on Windows startup** registers `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MyTube` with `--minimized` so MyTube starts quietly in the tray.
-- **Upgrading:** Running a newer installer stops any running MyTube processes and, if `%LOCALAPPDATA%\com.mytube.desktop\mytube.db` exists, prompts you to **Keep & migrate existing libraries/data (Recommended)** or perform a **Fresh install** (requiring explicit confirmation; only deletes MyTube app data — your video files on disk are **never** touched).
-- **Uninstalling:** Stops running MyTube processes, removes `%LOCALAPPDATA%\MyTube`, shortcuts, and the `HKCU\...\Run\MyTube` startup entry. By default, user data in `%LOCALAPPDATA%\com.mytube.desktop` (`mytube.db`, `mpv/`, `backups/`) is preserved unless you explicitly check **Delete app data** during uninstall.
+1. Download the latest `MyTube_<version>_x64-setup.exe` installer from **GitHub Releases**.
+2. Run the installer. It installs per-user to `%LOCALAPPDATA%\MyTube` with no administrator prompt required. If the Microsoft Edge WebView2 runtime is missing, the installer bootstraps it silently.
+3. Launch **MyTube** from the Start Menu or Desktop shortcut.
 
-### Building a Windows Release Installer
+> **Windows SmartScreen note:** Release installers are currently unsigned. On first run, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**. You can verify the download's SHA-256 hash in PowerShell with:
+> ```powershell
+> Get-FileHash .\MyTube_<version>_x64-setup.exe -Algorithm SHA256
+> ```
 
-With `.venv`, `frontend`, and `./bin/` (`ffmpeg.exe`, `ffprobe.exe`, `mpv/mpv.exe`) set up:
+**Tray & Startup Behavior:**
+- Closing the window minimizes MyTube to the system tray by default (**Settings → General → Minimize to system tray when closing window**). Use **Quit** in the header or tray menu to exit cleanly.
+- Launching MyTube while it is already running focuses the existing window.
+- Enabling **Settings → General → Start MyTube on Windows startup** starts MyTube quietly in the tray when you sign in.
+
+## Upgrading & Uninstalling
+
+- **Upgrading (Keep & migrate vs. Fresh install):** Running a newer installer stops any running MyTube processes. If an existing database is found in `%LOCALAPPDATA%\com.mytube.desktop\mytube.db`, the installer prompts you to:
+  - **Keep & migrate existing libraries/data (Recommended)** — preserves all libraries, metadata, watch progress, settings, and custom `mpv` configs. Before applying any database schema upgrade, MyTube automatically creates a WAL-safe backup in `backups/`.
+  - **Fresh install** — resets MyTube's app data after a second explicit confirmation. Your actual video folders on disk are **never** touched.
+- **Uninstalling:** Stops running MyTube processes and removes `%LOCALAPPDATA%\MyTube`, shortcuts, and the Windows startup entry. By default, your data in `%LOCALAPPDATA%\com.mytube.desktop` is **kept** so you can reinstall later without losing anything. Check **Delete app data** in the uninstaller only if you want to remove MyTube's database, cache, and configs too.
+
+## Where Your Data Lives & Backups
+
+MyTube stores all writable user data separately from the app installation folder at:
+
+```text
+%LOCALAPPDATA%\com.mytube.desktop\
+```
+
+You can open it anytime from **Settings → General → Open Data Folder**.
+
+| Path | Contents |
+| --- | --- |
+| `mytube.db` | Libraries, folder paths, metadata, tags, people, channels, categories, watch progress, settings, and history (`-wal`/`-shm` appear while running). |
+| `cache/` | Generated thumbnails, candidate frames, and H.264 `.mp4` hover previews. |
+| `mpv/` | Your optional `mpv` configuration (`mpv.conf`, `input.conf`, `scripts/`). MyTube writes only its managed `mytube-input.conf` here. |
+| `logs/` | Sidecar backend logs (`mytube-sidecar.log`). |
+| `backups/` | Automatic pre-migration SQLite backups (`mytube-v<old>-<timestamp>.db`, newest 5 kept). |
+| `window-state.json` | Remembered desktop window size and position. |
+
+**Manual backup & restore:**
+- **Back up:** Quit MyTube first, then copy `mytube.db` (plus any `-wal`/`-shm` files if present). Include `cache/` if you want to keep custom-picked thumbnail frames.
+- **Restore:** Quit MyTube, replace `mytube.db` with your backup copy, and relaunch.
+- **Reclaiming space:** Use **Settings → Media / Previews → Clean Up Orphaned Cache** to remove leftover cache files safely. Deleting `cache/` while MyTube is stopped is also safe—thumbnails rebuild on rescan and previews regenerate from the queue.
+
+## Optional: Custom `mpv` Skins (ModernZ / uosc)
+
+MyTube leaves your personal `mpv` files untouched and only writes its own `mytube-input.conf` (double-click to pause/play and scroll-wheel volume).
+
+To install a custom on-screen controller such as [ModernZ](https://github.com/Samillion/ModernZ) or [uosc](https://github.com/tomasklaen/uosc):
+
+1. Open **Settings → General → Open Data Folder** and go into the `mpv\` subfolder (`%LOCALAPPDATA%\com.mytube.desktop\mpv\`).
+2. Extract the skin's `scripts/` (and any `fonts/` or `script-opts/`) directly into that `mpv\` folder.
+3. Add `osc=no` to `mpv\mpv.conf` as directed by the skin's README.
+
+---
+
+## For Developers / Building from Source
+
+### Prerequisites
+
+- **Python** 3.11+ (with `venv`)
+- **Node.js** 18+ and `npm`
+- **Rust** toolchain (`rustup`, MSVC build tools on Windows) for the Tauri v2 shell
+
+### Setup
+
+1. **Python virtual environment:**
+   ```powershell
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+   ```
+2. **Frontend dependencies:**
+   ```powershell
+   npm --prefix frontend install
+   ```
+3. **Portable binaries (`./bin/`, gitignored):**
+   Place the following under `./bin/` so scanning, thumbnails, previews, and playback work locally (see [`bin/README.txt`](bin/README.txt)):
+   - `./bin/ffmpeg.exe` and `./bin/ffprobe.exe` (static essentials build, e.g. `gyan.dev/ffmpeg/builds`)
+   - `./bin/mpv/mpv.exe` (from `shinchiro/mpv-winbuild-cmake`, keeping helper files intact)
+
+### Running in Development
+
+- **Desktop shell (Tauri dev):**
+  ```powershell
+  npx @tauri-apps/cli dev
+  ```
+  Starts Vite (`http://127.0.0.1:5173`), spawns the managed Python sidecar (`backend.server`) on a dynamic loopback port with a random `MYTUBE_AUTH_TOKEN`, and opens the Tauri window.
+- **Optional browser dev mode:**
+  ```powershell
+  .\.venv\Scripts\python.exe scripts\launcher.py           # start/reuse backend and open UI
+  .\.venv\Scripts\python.exe scripts\launcher.py --status  # check health
+  .\.venv\Scripts\python.exe scripts\launcher.py --stop    # stop cleanly
+  ```
+
+### Verification
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q backend\tests --ignore=backend\tests\test_mpv_live.py
+npm --prefix frontend run build
+cargo check --manifest-path src-tauri\Cargo.toml
+```
+
+(Run `cargo test --manifest-path src-tauri\Cargo.toml` for Rust unit tests.)
+
+### Building the Windows Release Installer (NSIS)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1
 ```
 
-Optional flags `-SkipFrontend` and `-SkipBackend` speed up iterative packaging. The script validates `./bin/`, builds `frontend/dist`, freezes the `--onedir` Python sidecar, stages resources into gitignored `src-tauri/resources/` (excluding any personal `bin/mpv/portable_config/`), builds a solid-LZMA NSIS installer under `src-tauri\target\release\bundle\nsis\`, and prints its path, size, and SHA-256 hash.
+Optional flags `-SkipFrontend` and `-SkipBackend` speed up iterative builds. The script validates `./bin/`, builds `frontend/dist`, freezes the `--onedir` Python sidecar (`packaging/pyinstaller/mytube_backend.spec`), stages resources into gitignored `src-tauri/resources/` (excluding any personal `bin/mpv/portable_config/`), builds the solid-LZMA NSIS installer under `src-tauri\target\release\bundle\nsis\`, and prints its path, size, and SHA-256 hash.
 
-## Setup (Development)
+### Project Layout
 
-1. **Backend virtual environment:**
-   ```powershell
-   py -3 -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-   ```
-2. **Frontend build:**
-   ```powershell
-   npm --prefix frontend install
-   npm --prefix frontend run build
-   ```
-3. **Portable binaries (`./bin/`, gitignored):**
-   MyTube still launches and browses cleanly if binaries are missing, showing a dismissible setup banner. For scanning, thumbnails, previews, and playback, place:
-   - `./bin/ffmpeg.exe` and `./bin/ffprobe.exe` (static essentials build, e.g. `gyan.dev/ffmpeg/builds`)
-   - `./bin/mpv/mpv.exe` (extracted from `shinchiro/mpv-winbuild-cmake` with helper files intact; `./bin/mpv.exe` is also recognized as a fallback)
-
-   See [`bin/README.txt`](bin/README.txt) for details.
-
-## Launching & Desktop Shortcut
-
-- **Windowless launcher (recommended):** Double-click `scripts\launch.pyw` (or run `.\.venv\Scripts\pythonw.exe scripts\launch.pyw`).
-  - Starts the FastAPI backend via `.\.venv\Scripts\python.exe -m backend.server` with no console window (logs go to `mytube-server.log`, gitignored).
-  - Waits for `http://127.0.0.1:8765/api/health`.
-  - Opens MyTube in app-mode (`msedge.exe` or `chrome.exe` `--app=...`), falling back to the default browser.
-  - If MyTube is already running on `127.0.0.1:8765`, reuses the existing server and opens the UI instead of conflicting on the port.
-- **CLI launcher:**
-  ```powershell
-  .\.venv\Scripts\python.exe scripts\launcher.py           # start/reuse and open UI
-  .\.venv\Scripts\python.exe scripts\launcher.py --status  # check health
-  .\.venv\Scripts\python.exe scripts\launcher.py --stop    # stop cleanly
-  ```
-- **Stop helper script:**
-  ```powershell
-  .\scripts\stop_mytube.ps1
-  ```
-  You can also stop the server from the **Quit** button in the top-right header.
-- **Optional Desktop shortcut** (never auto-run by setup/tests; safe to re-run):
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\scripts\create_desktop_shortcut.ps1
-  ```
-  Creates `MyTube.lnk` on your Desktop pointing to `scripts\launch.pyw` with `frontend\public\favicon.ico`.
-
-## Player Ergonomics & Optional OSC (`mpv`)
-
-- **Global window size memory:** MyTube remembers the last resized `mpv` window size globally in `app_settings` (default `960x540`, with `--autofit-larger=85%x85%` so 4K videos never open oversized). Fullscreen, maximized, and minimized states are ignored. Toggle or reset this under **Settings → Player (mpv)**.
-- **Double-click to pause/play:** Enabled by default. MyTube passes a managed `.cache/mpv/input.conf` file with:
-  ```text
-  MBTN_LEFT_DBL cycle pause
-  WHEEL_UP add volume 5
-  WHEEL_DOWN add volume -5
-  ```
-- **Optional YouTube-style OSC (`ModernZ` / `uosc`):** MyTube leaves `./bin/mpv/portable_config/` untouched (gitignored via `bin/mpv/`). To install a modern on-screen controller, place scripts and configs inside `./bin/mpv/portable_config/scripts/` (e.g., [ModernZ](https://github.com/Samillion/ModernZ) or [uosc](https://github.com/tomasklaen/uosc)) and set `osc=no` in `./bin/mpv/portable_config/mpv.conf` as instructed by the script's README.
-
-## Settings & Themes
-
-Open **Settings** from the left sidebar to configure:
-- **General:** Read-only guarantee, portable binary status, and reset all settings.
-- **Appearance:** Theme (`dark` / `light`, also toggleable in the sidebar footer), Grid Columns (`2`–`8`), and sidebar collapsed state.
-- **Playback:** Default click playback action (`From start` or `Resume from last position`). Card clicks launch `mpv` directly; use the card's horizontal `⋯` menu for **Details & Edit**, **Play from start**, **Resume**, or **Select**.
-- **Player (mpv):** Global window size memory, width/height override, and double-click pause toggle.
-
-To add a custom settings section later, add a focused component in `frontend/src/components/settings/` and register it in `frontend/src/components/settings/registry.ts` (and register any new backend keys/validators in `backend/db/settings_repo.py`).
-
-The default theme is `dark`. To add a custom theme:
-1. Copy `frontend/src/themes/dark.css` to a new file (e.g. `nord.css`) with `[data-theme="nord"]`.
-2. Import it in `frontend/src/main.tsx`.
-3. Register it in `frontend/src/themes/registry.ts`.
-
-## Backup & Restore
-
-- **Automatic pre-migration backups:** Before applying any SQLite schema upgrade, MyTube creates an atomic WAL-safe backup under `<data_dir>/backups/mytube-v<old>-<timestamp>.db` (retaining the newest 5).
-- **Manual backup:** Quit MyTube first (header/tray **Quit**, or `.\scripts\stop_mytube.ps1` in dev mode), then copy `mytube.db` (and any `-wal`/`-shm` files if present) from `%LOCALAPPDATA%\com.mytube.desktop\` (installed app) or the repo root (dev mode). This file contains all Libraries, folders, cached metadata, tags, people, channels, categories, watch progress, and view history.
-- **Restore:** Quit MyTube, replace `mytube.db` with your backup copy, and relaunch.
-- **Cache (`cache/` or dev `.cache/`):** Safe to omit from backups or delete while MyTube is stopped. Phase 1 thumbnails regenerate on rescan, and Phase 2 hover previews regenerate from the background queue (note: custom picked thumbnail frames are stored in `cache/<library_id>/thumbs/`, so back up the cache folder too if you want to preserve manual thumbnail overrides).
-
-## Verification
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -v backend\tests
-npm --prefix frontend run build
-```
+- `backend/` — FastAPI + Uvicorn + Pydantic v2 + stdlib `sqlite3` (WAL, FTS5). All SQL lives in `backend/db/`.
+- `frontend/` — React + TypeScript + Vite with tokenized CSS under `frontend/src/themes/`. All `fetch()` calls live in `frontend/src/api/client.ts`.
+- `src-tauri/` — Tauri v2 desktop shell, managed sidecar lifecycle, Job Object cleanup, system tray, single-instance lock, and NSIS hooks (`windows/hooks.nsh`).
+- `scripts/` — Release packaging (`build_release.ps1`, `build_backend.ps1`), sidecar smoke test, and dev helpers.
+- `packaging/pyinstaller/` — Frozen backend sidecar spec.

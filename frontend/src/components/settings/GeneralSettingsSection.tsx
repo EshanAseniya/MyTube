@@ -15,7 +15,7 @@ export function GeneralSettingsSection({ health }: SettingsSectionProps) {
   const closeToTray = settings["app.close_to_tray"];
   const isTauri = isTauriRuntime();
   const appVersion =
-    health?.app_version || getConfiguredAppVersion() || "0.1.0";
+    health?.app_version || getConfiguredAppVersion() || "0.1.1";
   const binaries = health ? Object.values(health.binaries) : [];
 
   async function handleOpenDataFolder() {
