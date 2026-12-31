@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { saveAppWindowSize, sendAppWindowSizeBeacon } from "../api/settings";
+import { isTauriRuntime } from "../runtime/desktop";
 import { useSettings } from "./useSettings";
 
 const MIN_WINDOW_WIDTH = 760;
@@ -16,7 +17,7 @@ export interface WindowSize {
 }
 
 export function captureAppWindowSize(): WindowSize | null {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || isTauriRuntime()) {
     return null;
   }
   if (document.fullscreenElement) {
@@ -47,7 +48,7 @@ export function captureAppWindowSize(): WindowSize | null {
 }
 
 export async function flushAppWindowSize(enabled: boolean): Promise<boolean> {
-  if (!enabled) {
+  if (!enabled || isTauriRuntime()) {
     return false;
   }
   const current = captureAppWindowSize();
@@ -82,7 +83,7 @@ export function useWindowSizePersistence(): void {
   }, [loaded, savedWidth, savedHeight]);
 
   useEffect(() => {
-    if (!loaded || !remember) {
+    if (isTauriRuntime() || !loaded || !remember) {
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;

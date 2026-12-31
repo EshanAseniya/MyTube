@@ -10,6 +10,7 @@ import {
   Play,
   X,
 } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import type {
   DefaultClickAction,
   SiblingOrderControls,
@@ -482,7 +483,7 @@ export function VideoCard({
       <div className="video-card__media">
         {video.thumb_url && !thumbFailed ? (
           <img
-            src={video.thumb_url}
+            src={resolveMediaUrl(video.thumb_url)}
             alt={video.title}
             className="video-card__thumb"
             loading="lazy"
@@ -498,7 +499,7 @@ export function VideoCard({
           <video
             ref={previewVideoRef}
             className={`video-card__preview${previewReady ? " video-card__preview--ready" : ""}`}
-            src={video.preview_url}
+            src={resolveMediaUrl(video.preview_url)}
             muted
             loop
             playsInline

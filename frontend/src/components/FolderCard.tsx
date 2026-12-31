@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Folder, Pencil, Pin } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import type { BrowseFolderItem, SiblingOrderControls } from "../types/models";
 import { Icon } from "./Icon";
 import { QuickEditPopover, type PopoverAnchor } from "./QuickEditPopover";
@@ -151,7 +152,7 @@ export function FolderCard({
           <div className="folder-card__stack-edge" aria-hidden="true" />
           {folder.thumbnail_url && !thumbFailed ? (
             <img
-              src={folder.thumbnail_url}
+              src={resolveMediaUrl(folder.thumbnail_url)}
               alt={folder.display_name}
               className="folder-card__thumb"
               loading="lazy"
@@ -172,7 +173,7 @@ export function FolderCard({
             <video
               ref={previewVideoRef}
               className={`folder-card__preview${previewReady ? " folder-card__preview--ready" : ""}`}
-              src={folder.preview_url}
+              src={resolveMediaUrl(folder.preview_url)}
               muted
               loop
               playsInline

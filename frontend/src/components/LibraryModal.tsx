@@ -7,8 +7,12 @@ import {
   Tags,
   Trash2,
 } from "lucide-react";
-import { pickFolder } from "../api/system";
+import { pickFolder as pickFolderApi } from "../api/system";
 import { useSettings } from "../hooks/useSettings";
+import {
+  isTauriRuntime,
+  pickFolder as pickFolderDesktop,
+} from "../runtime/desktop";
 import type { Library, LibraryCreatePayload } from "../types/models";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -95,7 +99,9 @@ export function LibraryModal({
     setError(null);
     try {
       const hint = folderInput.trim() || folders[folders.length - 1];
-      const result = await pickFolder(hint);
+      const result = isTauriRuntime()
+        ? await pickFolderDesktop(hint)
+        : await pickFolderApi(hint);
       if (result.cancelled || !result.path) {
         return;
       }

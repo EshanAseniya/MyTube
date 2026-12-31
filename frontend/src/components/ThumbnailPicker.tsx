@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Images, Loader2, Shuffle } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import {
   extractThumbnailCandidates,
   selectThumbnailCandidate,
@@ -135,7 +136,7 @@ export function ThumbnailPicker({
                 title={`Use frame at ${formatTimestamp(frame.timestamp)}`}
               >
                 <img
-                  src={frame.url}
+                  src={resolveMediaUrl(frame.url)}
                   alt={`Candidate frame ${frame.index + 1}`}
                   className="thumb-picker__img"
                 />

@@ -8,8 +8,10 @@ export interface BinaryStatus {
 
 export interface HealthResponse {
   app_name: string;
+  app_version?: string;
   status: "ok";
   pid?: number;
+  data_dir?: string;
   binaries: Record<string, BinaryStatus>;
 }
 
@@ -355,6 +357,7 @@ export interface AppSettings {
   "app.window_width": number;
   "app.window_height": number;
   "app.start_on_login": boolean;
+  "app.close_to_tray": boolean;
   "playback.default_click_action": DefaultClickAction;
   "player.remember_window_size": boolean;
   "player.window_width": number;

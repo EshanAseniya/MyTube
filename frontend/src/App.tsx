@@ -19,6 +19,7 @@ import {
 import { LibraryPicker } from "./pages/LibraryPicker";
 import { LibraryView } from "./pages/LibraryView";
 import { SettingsPage } from "./pages/SettingsPage";
+import { isTauriRuntime, quitApp, restartApp } from "./runtime/desktop";
 import type {
   HealthResponse,
   Library,
@@ -370,6 +371,11 @@ export function App() {
   async function handleConfirmQuit() {
     setQuitting(true);
     try {
+      if (isTauriRuntime()) {
+        await quitApp();
+        setModal({ kind: "closed" });
+        return;
+      }
       await flushAppWindowSize(settings["app.remember_window_size"]);
       await shutdownServer();
       setModal({ kind: "closed" });
@@ -433,6 +439,11 @@ export function App() {
     setRestartFailed(null);
     const previousPid = health?.pid;
     try {
+      if (isTauriRuntime()) {
+        await restartApp();
+        setModal({ kind: "closed" });
+        return;
+      }
       await flushAppWindowSize(settings["app.remember_window_size"]);
       await restartServer();
       setModal({ kind: "closed" });

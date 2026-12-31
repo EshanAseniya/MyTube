@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import { createTaxonomyItem } from "../api/taxonomy";
 import { regenerateVideoPreview, updateVideo } from "../api/videos";
 import { useSettings } from "../hooks/useSettings";
@@ -319,7 +320,7 @@ export function VideoDetailDrawer({
             >
               {video.thumb_url && !thumbFailed ? (
                 <img
-                  src={video.thumb_url}
+                  src={resolveMediaUrl(video.thumb_url)}
                   alt={video.title}
                   className="detail-drawer__thumb"
                   onError={() => setThumbFailed(true)}
@@ -335,7 +336,7 @@ export function VideoDetailDrawer({
                   key={video.preview_url}
                   ref={previewVideoRef}
                   className={`detail-drawer__preview-video${previewReady ? " detail-drawer__preview-video--ready" : ""}`}
-                  src={video.preview_url}
+                  src={resolveMediaUrl(video.preview_url)}
                   muted
                   loop
                   playsInline

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Film, Info, Play, Search, Trash2, X } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import {
   clearViewHistory,
   deleteViewHistoryEntry,
@@ -197,7 +198,7 @@ export function HistoryDrawer({
                     <div className="history-item__thumb-wrap">
                       {entry.thumb_url ? (
                         <img
-                          src={entry.thumb_url}
+                          src={resolveMediaUrl(entry.thumb_url)}
                           alt={entry.video_title}
                           className="history-item__thumb"
                           loading="lazy"

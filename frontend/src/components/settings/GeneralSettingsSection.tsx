@@ -1,16 +1,60 @@
 import { useState } from "react";
+import { FolderOpen } from "lucide-react";
+import { getConfiguredAppVersion } from "../../api/client";
 import { useSettings } from "../../hooks/useSettings";
+import { isTauriRuntime, openDataFolder } from "../../runtime/desktop";
+import { Icon } from "../Icon";
 import type { SettingsSectionProps } from "./registry";
 
 export function GeneralSettingsSection({ health }: SettingsSectionProps) {
   const { settings, updateSettings, resetSettings, saving } = useSettings();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
 
   const startOnLogin = settings["app.start_on_login"];
+  const closeToTray = settings["app.close_to_tray"];
+  const isTauri = isTauriRuntime();
+  const appVersion =
+    health?.app_version || getConfiguredAppVersion() || "0.1.0";
   const binaries = health ? Object.values(health.binaries) : [];
+
+  async function handleOpenDataFolder() {
+    setFolderError(null);
+    try {
+      await openDataFolder();
+    } catch (err: unknown) {
+      setFolderError(
+        err instanceof Error ? err.message : "Failed to open data folder."
+      );
+    }
+  }
 
   return (
     <div className="settings-section">
+      <div className="settings-card">
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={closeToTray}
+            disabled={saving}
+            onChange={(event) =>
+              void updateSettings({
+                "app.close_to_tray": event.target.checked,
+              })
+            }
+          />
+          <div>
+            <span className="settings-toggle__title">
+              Minimize to system tray when closing window
+            </span>
+            <span className="settings-toggle__desc">
+              Keeps MyTube running in the system tray when you close the window.
+              Exit anytime from the tray menu or Sidebar Quit.
+            </span>
+          </div>
+        </label>
+      </div>
+
       <div className="settings-card">
         <label className="settings-toggle">
           <input
@@ -33,6 +77,30 @@ export function GeneralSettingsSection({ health }: SettingsSectionProps) {
             </span>
           </div>
         </label>
+      </div>
+
+      <div className="settings-card">
+        <h3 className="settings-card__title">Application &amp; Support</h3>
+        <p className="settings-card__desc">
+          App Version: <code>v{appVersion}</code>
+        </p>
+        {isTauri && (
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => void handleOpenDataFolder()}
+            >
+              <Icon icon={FolderOpen} size="0.9em" />
+              <span>Open Data Folder</span>
+            </button>
+          </div>
+        )}
+        {folderError && (
+          <p className="settings-error" role="alert">
+            {folderError}
+          </p>
+        )}
       </div>
 
       <div className="settings-card">
