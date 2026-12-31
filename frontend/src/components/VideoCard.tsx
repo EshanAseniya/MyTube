@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Film,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  X,
+} from "lucide-react";
 import type {
   DefaultClickAction,
   SiblingOrderControls,
   VideoItem,
 } from "../types/models";
+import { Icon } from "./Icon";
 import {
   QuickEditPopover,
   type PopoverAnchor,
@@ -40,25 +51,6 @@ interface VideoCardProps {
   onFilterPerson: (personId: number) => void;
   onFilterChannel: (channelId: number) => void;
   onFilterCategory: (categoryId: number) => void;
-}
-
-function ReorderGlyph() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-    </svg>
-  );
 }
 
 function formatDuration(seconds: number | null): string | null {
@@ -493,7 +485,8 @@ export function VideoCard({
           />
         ) : (
           <div className="video-card__placeholder">
-            {getExtension(video.filename)}
+            <Icon icon={Film} size="2.2em" strokeWidth={1.5} />
+            <span>{getExtension(video.filename)}</span>
           </div>
         )}
         {previewActive && canPreview && video.preview_url && (
@@ -529,22 +522,29 @@ export function VideoCard({
               onToggleSelect(video.id, event.shiftKey);
             }}
           >
-            {isSelected ? "✓" : ""}
+            {isSelected && <Icon icon={Check} size="1em" strokeWidth={2.5} />}
           </button>
         )}
         {video.is_missing && (
           <span className="video-card__badge video-card__badge--missing">
-            Missing
+            <Icon icon={AlertTriangle} size="0.9em" />
+            <span>Missing</span>
           </span>
         )}
         {!video.is_missing && isLaunching && (
           <span className="video-card__badge video-card__badge--launching">
-            Opening…
+            <Icon icon={Play} size="0.85em" />
+            <span>Opening…</span>
           </span>
         )}
         {video.watch_status !== "unwatched" && (
           <span className="video-card__badge video-card__badge--status">
-            {video.watch_status === "watched" ? "Watched" : "In Progress"}
+            {video.watch_status === "watched" && (
+              <Icon icon={Check} size="0.9em" strokeWidth={2.5} />
+            )}
+            <span>
+              {video.watch_status === "watched" ? "Watched" : "In Progress"}
+            </span>
           </span>
         )}
         {durationLabel && (
@@ -578,7 +578,7 @@ export function VideoCard({
               title="Quick reorder (or right-click)"
               onClick={handleQuickEditClick}
             >
-              <ReorderGlyph />
+              <Icon icon={Pencil} size="0.95em" />
             </button>
           )}
           <button
@@ -591,7 +591,7 @@ export function VideoCard({
               onOpenDetail(video);
             }}
           >
-            ⋯
+            <Icon icon={MoreHorizontal} size="1.15em" />
           </button>
         </div>
 
@@ -676,9 +676,14 @@ export function VideoCard({
                 onClick={handleTogglePillsPopover}
                 onKeyDown={(event) => event.stopPropagation()}
               >
-                {pillOverflow.hiddenCount > 0
-                  ? `+${pillOverflow.hiddenCount} ▾`
-                  : "▾"}
+                {pillOverflow.hiddenCount > 0 && (
+                  <span>+{pillOverflow.hiddenCount}</span>
+                )}
+                <Icon
+                  icon={ChevronDown}
+                  size="0.95em"
+                  className={`video-card__pills-chevron${pillsPopoverAnchor ? " video-card__pills-chevron--open" : ""}`}
+                />
               </button>
             )}
           </div>
@@ -718,7 +723,7 @@ export function VideoCard({
               aria-label="Close metadata popover"
               onClick={() => setPillsPopoverAnchor(null)}
             >
-              ×
+              <Icon icon={X} size="1em" />
             </button>
           </div>
           <div className="video-card-pills-popover__groups">

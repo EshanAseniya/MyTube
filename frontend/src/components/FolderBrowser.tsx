@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ChevronRight,
+  FolderOpen,
+  Loader2,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
+import {
   browseLibrary,
   reorderFolders,
   updateFolderMetadata,
@@ -16,6 +25,7 @@ import type {
 } from "../types/models";
 import { FolderCard } from "./FolderCard";
 import { GridSizeSlider } from "./GridSizeSlider";
+import { Icon } from "./Icon";
 import { VideoCard } from "./VideoCard";
 import "./FolderBrowser.css";
 
@@ -399,7 +409,8 @@ export function FolderBrowser({
               onClick={handleGoUp}
               title="Go up one folder"
             >
-              ← Up
+              <Icon icon={ArrowLeft} size="1em" />
+              <span>Up</span>
             </button>
           )}
           <ol className="folder-browser__crumb-list">
@@ -411,12 +422,11 @@ export function FolderBrowser({
                   className="folder-browser__crumb-item"
                 >
                   {idx > 0 && (
-                    <span
+                    <Icon
+                      icon={ChevronRight}
+                      size="0.95em"
                       className="folder-browser__crumb-sep"
-                      aria-hidden="true"
-                    >
-                      /
-                    </span>
+                    />
                   )}
                   {isCurrent ? (
                     <span
@@ -442,6 +452,11 @@ export function FolderBrowser({
 
         <div className="folder-browser__controls">
           <div className="folder-browser__search-wrap">
+            <Icon
+              icon={Search}
+              size="1em"
+              className="folder-browser__search-icon"
+            />
             <input
               type="search"
               className="folder-browser__search"
@@ -464,7 +479,7 @@ export function FolderBrowser({
                 }}
                 aria-label="Clear folder search"
               >
-                ×
+                <Icon icon={X} size="1em" />
               </button>
             )}
           </div>
@@ -479,11 +494,18 @@ export function FolderBrowser({
       )}
 
       {loading ? (
-        <div className="folder-browser__empty">
-          <p className="folder-browser__empty-desc">Loading folders...</p>
+        <div className="folder-browser__empty folder-browser__empty--loading">
+          <Icon icon={Loader2} size="1.5em" className="folder-browser__spin" />
+          <p className="folder-browser__empty-desc">Loading folders…</p>
         </div>
       ) : isEmpty ? (
         <div className="folder-browser__empty">
+          <Icon
+            icon={FolderOpen}
+            size="2em"
+            strokeWidth={1.5}
+            className="folder-browser__empty-icon"
+          />
           <p className="folder-browser__empty-title">
             {hasSearch
               ? "No folders or videos match your search"
@@ -515,7 +537,8 @@ export function FolderBrowser({
                     className="folder-browser__reset-btn"
                     onClick={() => void handleResetAllFoldersAuto()}
                   >
-                    Reset folder order
+                    <Icon icon={RotateCcw} size="0.9em" />
+                    <span>Reset folder order</span>
                   </button>
                 )}
               </div>
@@ -549,7 +572,8 @@ export function FolderBrowser({
                     className="folder-browser__reset-btn"
                     onClick={() => void handleResetAllVideosAuto()}
                   >
-                    Reset video order
+                    <Icon icon={RotateCcw} size="0.9em" />
+                    <span>Reset video order</span>
                   </button>
                 )}
               </div>

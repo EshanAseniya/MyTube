@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Check, Folder, Pencil, Pin } from "lucide-react";
 import type { BrowseFolderItem, SiblingOrderControls } from "../types/models";
+import { Icon } from "./Icon";
 import { QuickEditPopover, type PopoverAnchor } from "./QuickEditPopover";
 import "./FolderCard.css";
 
@@ -12,42 +14,6 @@ interface FolderCardProps {
   onRename: (folder: BrowseFolderItem, nextDisplayName: string) => Promise<void>;
   onResetName: (folder: BrowseFolderItem) => Promise<void>;
   onResetCover: (folder: BrowseFolderItem) => Promise<void>;
-}
-
-function FolderGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-    </svg>
-  );
-}
-
-function EditGlyph() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-    </svg>
-  );
 }
 
 function formatNodeTypeLabel(nodeType: string): string {
@@ -193,7 +159,12 @@ export function FolderCard({
             />
           ) : (
             <div className="folder-card__placeholder">
-              <FolderGlyph className="folder-card__placeholder-icon" />
+              <Icon
+                icon={Folder}
+                size="2.75em"
+                strokeWidth={1.5}
+                className="folder-card__placeholder-icon"
+              />
             </div>
           )}
 
@@ -219,13 +190,14 @@ export function FolderCard({
           )}
 
           <span className="folder-card__badge folder-card__badge--type">
-            <FolderGlyph className="folder-card__badge-icon" />
-            {nodeLabel}
+            <Icon icon={Folder} size="0.95em" className="folder-card__badge-icon" />
+            <span>{nodeLabel}</span>
           </span>
 
           {isAllWatched && (
             <span className="folder-card__badge folder-card__badge--watched">
-              Watched
+              <Icon icon={Check} size="0.9em" strokeWidth={2.5} />
+              <span>Watched</span>
             </span>
           )}
 
@@ -258,7 +230,7 @@ export function FolderCard({
               title="Quick edit folder (or right-click)"
               onClick={handleQuickEditClick}
             >
-              <EditGlyph />
+              <Icon icon={Pencil} size="0.95em" />
             </button>
           </div>
 
@@ -284,7 +256,8 @@ export function FolderCard({
                 className="folder-card__pin-tag"
                 title="Custom pinned cover"
               >
-                Pinned cover
+                <Icon icon={Pin} size="0.85em" />
+                <span>Pinned cover</span>
               </span>
             )}
           </div>

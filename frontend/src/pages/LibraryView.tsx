@@ -1,4 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Check,
+  CheckSquare,
+  Film,
+  Folder,
+  LayoutGrid,
+  Loader2,
+  RefreshCw,
+  Settings2,
+  X,
+} from "lucide-react";
 import { updateLibrary } from "../api/libraries";
 import { listActiveSessions, playVideo } from "../api/player";
 import { getLibraryTaxonomy } from "../api/taxonomy";
@@ -12,6 +24,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { FilterBar } from "../components/FilterBar";
 import { FolderBrowser } from "../components/FolderBrowser";
 import { HistoryDrawer } from "../components/HistoryDrawer";
+import { Icon } from "../components/Icon";
 import { LibraryModal } from "../components/LibraryModal";
 import { ManageTaxonomyModal } from "../components/ManageTaxonomyModal";
 import { Modal } from "../components/Modal";
@@ -748,7 +761,8 @@ export function LibraryView({
                 title={canGoBack ? "Go back (Alt+Left)" : "Back to Libraries"}
                 aria-label={canGoBack ? "Go back" : "Back to Libraries"}
               >
-                ← Back
+                <Icon icon={ArrowLeft} size="1em" />
+                <span>Back</span>
               </button>
               <h2 className="library-view__title">{library.name}</h2>
               <span className="library-view__count">
@@ -772,7 +786,8 @@ export function LibraryView({
                   onClick={() => void handleSwitchViewMode("flat")}
                   disabled={switchingViewMode}
                 >
-                  All Videos
+                  <Icon icon={LayoutGrid} size="1em" />
+                  <span>All Videos</span>
                 </button>
                 <button
                   type="button"
@@ -782,7 +797,8 @@ export function LibraryView({
                   onClick={() => void handleSwitchViewMode("folders")}
                   disabled={switchingViewMode}
                 >
-                  Folders
+                  <Icon icon={Folder} size="1em" />
+                  <span>Folders</span>
                 </button>
               </div>
               {viewMode === "flat" && (
@@ -796,7 +812,8 @@ export function LibraryView({
                   }
                   disabled={videos.length === 0 && !selectionMode}
                 >
-                  {selectionMode ? "Done Selecting" : "Select"}
+                  <Icon icon={selectionMode ? Check : CheckSquare} size="1em" />
+                  <span>{selectionMode ? "Done Selecting" : "Select"}</span>
                 </button>
               )}
               <button
@@ -810,14 +827,20 @@ export function LibraryView({
                     : "Scan library folders for new, updated, or missing videos (read-only)"
                 }
               >
-                {isScanRunning ? "Scanning…" : "Rescan Folders"}
+                <Icon
+                  icon={RefreshCw}
+                  size="1em"
+                  className={isScanRunning ? "library-view__spin" : undefined}
+                />
+                <span>{isScanRunning ? "Scanning…" : "Rescan Folders"}</span>
               </button>
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
                 onClick={() => setEditModalOpen(true)}
               >
-                Edit Library
+                <Icon icon={Settings2} size="1em" />
+                <span>Edit Library</span>
               </button>
             </div>
           </div>
@@ -835,7 +858,7 @@ export function LibraryView({
             onClick={() => setPlaybackNotice(null)}
             aria-label="Dismiss playback notice"
           >
-            ×
+            <Icon icon={X} size="1em" />
           </button>
         </div>
       )}
@@ -849,7 +872,7 @@ export function LibraryView({
             onClick={() => setPlaybackError(null)}
             aria-label="Dismiss playback error"
           >
-            ×
+            <Icon icon={X} size="1em" />
           </button>
         </div>
       )}
@@ -905,11 +928,18 @@ export function LibraryView({
       )}
 
       {loading ? (
-        <div className="library-view__empty">
-          <p className="library-view__empty-desc">Loading cached videos...</p>
+        <div className="library-view__empty library-view__empty--loading">
+          <Icon icon={Loader2} size="1.5em" className="library-view__spin" />
+          <p className="library-view__empty-desc">Loading cached videos…</p>
         </div>
       ) : videos.length === 0 ? (
         <div className="library-view__empty">
+          <Icon
+            icon={Film}
+            size="2em"
+            strokeWidth={1.5}
+            className="library-view__empty-icon"
+          />
           <p className="library-view__empty-title">
             {hasActiveFilters
               ? "No videos match your filters"

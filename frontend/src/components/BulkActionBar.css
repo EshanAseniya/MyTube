@@ -9,7 +9,7 @@
   background-color: var(--color-surface);
   border: 1px solid var(--color-accent-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), var(--shadow-highlight);
 }
 
 .bulk-bar__header {
@@ -35,9 +35,11 @@
   font-size: var(--text-xs);
   font-weight: 700;
   line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
   color: var(--color-accent-contrast);
   background-color: var(--color-accent);
   border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
 }
 
 .bulk-bar__hint {
@@ -130,19 +132,27 @@
   border: 0;
   border-right: 1px solid var(--color-border);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .bulk-mode__btn:last-child {
   border-right: 0;
 }
 
-.bulk-mode__btn:hover {
+.bulk-mode__btn:hover:not(.bulk-mode__btn--active) {
   background-color: var(--color-surface-hover);
   color: var(--color-text);
 }
 
+.bulk-mode__btn:active {
+  transform: scale(var(--scale-press));
+}
+
 .bulk-mode__btn--active {
-  background-color: var(--color-accent-subtle);
+  background-color: var(--color-accent-active-bg);
   color: var(--color-text);
 }
 
@@ -164,12 +174,21 @@
   background-color: var(--color-surface-elevated);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.bulk-field__select:hover,
+.bulk-field__input:hover {
+  border-color: var(--color-border-hover);
 }
 
 .bulk-field__select:focus,
 .bulk-field__input:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-focus);
 }
 
 .bulk-inline-create {
@@ -221,14 +240,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.1em 0.25em;
+  padding: 0.15em;
   margin-left: 0.1em;
   background: transparent;
   border: 0;
+  border-radius: var(--radius-pill);
   color: inherit;
   cursor: pointer;
-  font-weight: 700;
   line-height: 1;
+  opacity: 0.8;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.bulk-chip__remove:hover {
+  opacity: 1;
+  background-color: var(--color-surface-hover);
+}
+
+.bulk-chip__remove:active {
+  transform: scale(var(--scale-press));
 }
 
 .bulk-field__warning {

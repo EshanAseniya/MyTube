@@ -1,6 +1,14 @@
 import { useMemo, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { createTaxonomyItem } from "../api/taxonomy";
 import { bulkUpdateVideos } from "../api/videos";
+import { Icon } from "./Icon";
 import type {
   BulkEditMode,
   BulkUpdateVideosPayload,
@@ -303,7 +311,8 @@ export function BulkActionBar({
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
           >
-            {expanded ? "Hide Fields" : "Edit Fields"}
+            <Icon icon={expanded ? ChevronUp : ChevronDown} size="1em" />
+            <span>{expanded ? "Hide Fields" : "Edit Fields"}</span>
           </button>
           {hasAnyDraft && (
             <button
@@ -312,7 +321,8 @@ export function BulkActionBar({
               onClick={resetDraft}
               disabled={applying}
             >
-              Reset
+              <Icon icon={RotateCcw} size="0.95em" />
+              <span>Reset</span>
             </button>
           )}
           <button
@@ -321,7 +331,8 @@ export function BulkActionBar({
             onClick={() => void handleApply()}
             disabled={!canApply}
           >
-            {applying ? "Applying..." : "Apply Changes"}
+            <Icon icon={Check} size="1em" />
+            <span>{applying ? "Applying…" : "Apply Changes"}</span>
           </button>
           <button
             type="button"
@@ -329,7 +340,7 @@ export function BulkActionBar({
             onClick={onExitSelectionMode}
             disabled={applying}
           >
-            Done
+            <span>Done</span>
           </button>
         </div>
       </div>
@@ -439,7 +450,7 @@ export function BulkActionBar({
                       }
                       aria-label={`Remove tag ${tagById.get(id)?.name ?? createdTagNames[id] ?? id}`}
                     >
-                      ×
+                      <Icon icon={X} size="0.9em" />
                     </button>
                   </span>
                 ))}
@@ -541,7 +552,7 @@ export function BulkActionBar({
                       }
                       aria-label={`Remove person ${personById.get(id)?.name ?? createdPersonNames[id] ?? id}`}
                     >
-                      ×
+                      <Icon icon={X} size="0.9em" />
                     </button>
                   </span>
                 ))}
@@ -698,7 +709,7 @@ export function BulkActionBar({
                       }
                       aria-label={`Remove category ${categoryById.get(id)?.name ?? createdCategoryNames[id] ?? id}`}
                     >
-                      ×
+                      <Icon icon={X} size="0.9em" />
                     </button>
                   </span>
                 ))}

@@ -1,4 +1,13 @@
+import {
+  Check,
+  ChevronDown,
+  FilterX,
+  Search,
+  Shuffle,
+  X,
+} from "lucide-react";
 import { GridSizeSlider } from "./GridSizeSlider";
+import { Icon } from "./Icon";
 import type {
   LibraryTaxonomy,
   MatchMode,
@@ -80,6 +89,11 @@ export function FilterBar({
     <div className="filter-bar">
       <div className="filter-bar__controls">
         <div className="filter-bar__search-wrap">
+          <Icon
+            icon={Search}
+            size="1em"
+            className="filter-bar__search-icon"
+          />
           <input
             type="search"
             className="filter-bar__search"
@@ -95,81 +109,109 @@ export function FilterBar({
               onClick={() => onChange({ q: "" })}
               aria-label="Clear search"
             >
-              ×
+              <Icon icon={X} size="1em" />
             </button>
           )}
         </div>
 
-        <select
-          className="filter-bar__select"
-          value={filters.channelId ?? ""}
-          onChange={(event) =>
-            onChange({
-              channelId: event.target.value ? Number(event.target.value) : null,
-            })
-          }
-          aria-label="Filter by channel"
-        >
-          <option value="">All Channels</option>
-          {taxonomy.channels.map((ch) => (
-            <option key={ch.id} value={ch.id}>
-              {ch.name} ({ch.video_count})
-            </option>
-          ))}
-        </select>
+        <div className="filter-bar__select-wrap">
+          <select
+            className="filter-bar__select"
+            value={filters.channelId ?? ""}
+            onChange={(event) =>
+              onChange({
+                channelId: event.target.value ? Number(event.target.value) : null,
+              })
+            }
+            aria-label="Filter by channel"
+          >
+            <option value="">All Channels</option>
+            {taxonomy.channels.map((ch) => (
+              <option key={ch.id} value={ch.id}>
+                {ch.name} ({ch.video_count})
+              </option>
+            ))}
+          </select>
+          <Icon
+            icon={ChevronDown}
+            size="1em"
+            className="filter-bar__select-chevron"
+          />
+        </div>
 
-        <select
-          className="filter-bar__select"
-          value={categorySelectValue}
-          onChange={(event) =>
-            onChange({
-              categoryIds: event.target.value
-                ? [Number(event.target.value)]
-                : [],
-            })
-          }
-          aria-label="Filter by category"
-        >
-          <option value="">All Categories</option>
-          {filters.categoryIds.length > 1 && (
-            <option value="__multi__" disabled>
-              {filters.categoryIds.length} Categories Selected
-            </option>
-          )}
-          {taxonomy.categories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name} ({cat.video_count})
-            </option>
-          ))}
-        </select>
+        <div className="filter-bar__select-wrap">
+          <select
+            className="filter-bar__select"
+            value={categorySelectValue}
+            onChange={(event) =>
+              onChange({
+                categoryIds: event.target.value
+                  ? [Number(event.target.value)]
+                  : [],
+              })
+            }
+            aria-label="Filter by category"
+          >
+            <option value="">All Categories</option>
+            {filters.categoryIds.length > 1 && (
+              <option value="__multi__" disabled>
+                {filters.categoryIds.length} Categories Selected
+              </option>
+            )}
+            {taxonomy.categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name} ({cat.video_count})
+              </option>
+            ))}
+          </select>
+          <Icon
+            icon={ChevronDown}
+            size="1em"
+            className="filter-bar__select-chevron"
+          />
+        </div>
 
-        <select
-          className="filter-bar__select"
-          value={filters.watchStatus}
-          onChange={(event) =>
-            onChange({ watchStatus: event.target.value as WatchStatusFilter })
-          }
-          aria-label="Filter by watch status"
-        >
-          {WATCH_STATUS_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        <div className="filter-bar__select-wrap">
+          <select
+            className="filter-bar__select"
+            value={filters.watchStatus}
+            onChange={(event) =>
+              onChange({ watchStatus: event.target.value as WatchStatusFilter })
+            }
+            aria-label="Filter by watch status"
+          >
+            {WATCH_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <Icon
+            icon={ChevronDown}
+            size="1em"
+            className="filter-bar__select-chevron"
+          />
+        </div>
 
-        <select
-          className="filter-bar__select"
-          value={filters.sort}
-          onChange={(event) => handleSortChange(event.target.value as SortMode)}
-          aria-label="Sort videos"
-        >
-          {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              Sort: {opt.label}
-            </option>
-          ))}
-        </select>
+        <div className="filter-bar__select-wrap">
+          <select
+            className="filter-bar__select"
+            value={filters.sort}
+            onChange={(event) => handleSortChange(event.target.value as SortMode)}
+            aria-label="Sort videos"
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                Sort: {opt.label}
+              </option>
+            ))}
+          </select>
+          <Icon
+            icon={ChevronDown}
+            size="1em"
+            className="filter-bar__select-chevron"
+          />
+        </div>
 
         {filters.sort === "random" && (
           <button
@@ -177,7 +219,8 @@ export function FilterBar({
             className="btn btn--secondary btn--sm"
             onClick={onShuffle}
           >
-            Shuffle
+            <Icon icon={Shuffle} size="1em" />
+            <span>Shuffle</span>
           </button>
         )}
 
@@ -189,7 +232,8 @@ export function FilterBar({
             className="btn btn--danger-ghost btn--sm"
             onClick={onClear}
           >
-            Clear Filters
+            <Icon icon={FilterX} size="1em" />
+            <span>Clear Filters</span>
           </button>
         )}
       </div>
@@ -197,30 +241,32 @@ export function FilterBar({
       {hasChips && (
         <div className="filter-bar__facets">
           {hasMultiFacets && (
-            <div
-              className="filter-bar__match-toggle"
-              role="group"
-              aria-label="Category, tag, and people match mode"
-            >
+            <div className="filter-bar__match-toggle">
               <span className="filter-bar__facet-label">Match:</span>
-              <button
-                type="button"
-                className={`filter-bar__mode-btn${filters.matchMode === "and" ? " filter-bar__mode-btn--active" : ""}`}
-                onClick={() => handleMatchMode("and")}
-                aria-pressed={filters.matchMode === "and"}
-                title="Match ALL selected categories, tags, and people"
+              <div
+                className="filter-bar__mode-group"
+                role="group"
+                aria-label="Category, tag, and people match mode"
               >
-                AND
-              </button>
-              <button
-                type="button"
-                className={`filter-bar__mode-btn${filters.matchMode === "or" ? " filter-bar__mode-btn--active" : ""}`}
-                onClick={() => handleMatchMode("or")}
-                aria-pressed={filters.matchMode === "or"}
-                title="Match ANY selected category, tag, or person"
-              >
-                OR
-              </button>
+                <button
+                  type="button"
+                  className={`filter-bar__mode-btn${filters.matchMode === "and" ? " filter-bar__mode-btn--active" : ""}`}
+                  onClick={() => handleMatchMode("and")}
+                  aria-pressed={filters.matchMode === "and"}
+                  title="Match ALL selected categories, tags, and people"
+                >
+                  AND
+                </button>
+                <button
+                  type="button"
+                  className={`filter-bar__mode-btn${filters.matchMode === "or" ? " filter-bar__mode-btn--active" : ""}`}
+                  onClick={() => handleMatchMode("or")}
+                  aria-pressed={filters.matchMode === "or"}
+                  title="Match ANY selected category, tag, or person"
+                >
+                  OR
+                </button>
+              </div>
             </div>
           )}
 
@@ -237,7 +283,8 @@ export function FilterBar({
                     onClick={() => onToggleChannel(ch.id)}
                     aria-pressed={active}
                   >
-                    {ch.name}
+                    {active && <Icon icon={Check} size="0.9em" strokeWidth={2.5} />}
+                    <span>{ch.name}</span>
                     <span className="filter-chip__count">{ch.video_count}</span>
                   </button>
                 );
@@ -258,7 +305,8 @@ export function FilterBar({
                     onClick={() => onTogglePerson(person.id)}
                     aria-pressed={active}
                   >
-                    {person.name}
+                    {active && <Icon icon={Check} size="0.9em" strokeWidth={2.5} />}
+                    <span>{person.name}</span>
                     <span className="filter-chip__count">{person.video_count}</span>
                   </button>
                 );
@@ -279,7 +327,8 @@ export function FilterBar({
                     onClick={() => onToggleCategory(cat.id)}
                     aria-pressed={active}
                   >
-                    {cat.name}
+                    {active && <Icon icon={Check} size="0.9em" strokeWidth={2.5} />}
+                    <span>{cat.name}</span>
                     <span className="filter-chip__count">{cat.video_count}</span>
                   </button>
                 );
@@ -300,7 +349,8 @@ export function FilterBar({
                     onClick={() => onToggleTag(tag.id)}
                     aria-pressed={active}
                   >
-                    {tag.name}
+                    {active && <Icon icon={Check} size="0.9em" strokeWidth={2.5} />}
+                    <span>{tag.name}</span>
                     <span className="filter-chip__count">{tag.video_count}</span>
                   </button>
                 );
